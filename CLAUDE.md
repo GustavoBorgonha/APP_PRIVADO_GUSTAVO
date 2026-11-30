@@ -143,16 +143,28 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   por item ("✨ 1 de 3"); salvar chama `pre._ia.depois()` para abrir a próxima. Nada é salvo sem o usuário confirmar.
   Alvos: `auto` (faixa do Início: lançamentos e tarefas), `lancamento` (Finanças), `tarefa` (Agenda),
   `fornecedor:<id>` (tela da cotação). Só aparece com login e ponte configurada (`iaPronta`).
-- `pluggy.js` — **🏦 Buscar do banco** (Pluggy / Open Finance, conector MeuPluggy, uso pessoal grátis). A ponte (`acao: 'pluggy'`,
-  `tipo: 'contas' | 'transacoes'`; `PLUGGY_CLIENT_ID`/`PLUGGY_CLIENT_SECRET`/`PLUGGY_ITENS` no `Codigo.gs`) faz `POST /auth` →
-  apiKey (cache 1 h, header `X-API-KEY`), `GET /items/{id}`, `GET /accounts?itemId=` e `GET /v2/transactions?accountId=&dateFrom=&dateTo=`
-  (cursor `next`/`after`); listar itens sem saber o ID é só de plano pago, por isso os Item IDs ficam no Apps Script.
-  `modalPluggy`/`formPluggy`: escolhe a conta, banco/titular (lembrados por conta em `apg-pluggy`, com `ate` = até quando já
-  buscou; próxima busca começa 5 dias antes) e período. `itemDaPluggy` converte cada transação no formato do OFX/CSV
-  (`origem: 'pluggy:<id>'`, tipo por DEBIT/CREDIT, dia/hora em Brasília — meia-noite UTC = data sem hora —, memo no formato do Inter
-  para virar "Pix: Fulano"/loja, CPF/CNPJ da outra parte no `bruto`, `saldoBanco` em conta BANK, parcela "(2/10)" na descrição)
-  e tudo passa por `Extrato.preparar` → `ui.triagem` (mesmo fluxo de confirmação e duplicados). Pendentes (PENDING) ficam de fora.
-  Referência da API: pacote npm `pluggy-sdk` (o site docs.pluggy.ai não abre da sessão na nuvem).
+- `pluggy.js` — **🏦 Bancos (Pluggy / Open Finance, conector MeuPluggy, uso pessoal grátis; só leitura)**. A ponte (`acao: 'pluggy'`;
+  `PLUGGY_CLIENT_ID`/`PLUGGY_CLIENT_SECRET`/`PLUGGY_ITENS` no `Codigo.gs`; os Item IDs são o campo `itemId` da conexão MeuPluggy criada
+  no Demo do dashboard, um por banco — não os IDs de meu.pluggy.ai nem os `id` das contas) faz `POST /auth` → apiKey (cache 1 h,
+  header `X-API-KEY`), `GET /items/{id}`, `/accounts?itemId=`, `/bills?accountId=` (faturas), `/investments?itemId=` e
+  `/v2/transactions?accountId=&dateFrom=&dateTo=` (cursor `next`/`after`). Listar itens sem o ID é só de plano pago.
+  `tipo: 'contas'` → itens, contas (saldo, `investidoAuto`, `reservas` = caixinhas, `credito` {limite, disponivel, vencimento, minimo},
+  `faturas`), investimentos e `novas`; `tipo: 'transacoes'` (com `marcar: true` quando vai até hoje: a ponte grava `pluggyVisto[conta]`).
+  Aviso diário (`pluggyDiario`, chamado pelo relógio `avisosDeHora`, às 9h = `HORA_BANCO`; teste: `testarAvisoBanco`): conta transações
+  novas desde `pluggyVisto` (`createdAtFrom`) → `pluggyNovas`, fatura vencendo em até 3 dias e limite ≥ 80% (1x/mês), manda no Telegram.
+  App: `cacheBancos` (`apg-pluggy-cache`, refaz a cada 30 min ou no 🔄, `carregarBancos`); `cartaoBancos()` no Início (saldo real,
+  caixinhas, investimentos, cartões com fatura/limite e "📅 Agendar o pagamento da fatura" → `modalAgenda(null, pre)` com `pluggyConta`,
+  faixa de transações novas → "Buscar todas"). Buscar: uma conta (`buscarPluggy`) ou todas (`buscarTodas`: uma triagem com `varias: true`,
+  cada item com `banco`/`meio`/`titular`/`meta`/`contaRot` próprios — `confirmarItem` usa os do item antes dos da triagem). Banco/titular
+  por conta lembrados em `apg-pluggy` (`ate`; próxima busca começa 5 dias antes); cartão sem banco no nome herda o da conta do mesmo item.
+  `itemDaPluggy`: `origem: 'pluggy:<id>'`, DEBIT/CREDIT, dia/hora em Brasília (meia-noite UTC = data sem hora), memo no formato do Inter
+  ("Pix: Fulano"/loja), CPF/CNPJ no `bruto`, `saldoBanco` em BANK, `parcela`/`parcelas` ("(2/10)" na descrição), `catBanco` (categoria da
+  Pluggy, mapeada em `CAT_PLUGGY` quando ficou "Outros") e `cnae` — os dois também viram atributos do `ML`. Pendentes ficam de fora.
+  `cartaoParcelas()` (Finanças): parcelas futuras das compras parceladas lançadas (`parcelasFuturas`). Planos: `p.fonteBanco` liga o
+  guardado a uma caixinha/investimento/conta (`blocoBancoPlano`, "Ajustar guardado" cria um aporte com a diferença).
+  Referência da API: pacote npm `pluggy-sdk` e o README de github.com/pluggyai/meu-pluggy (docs.pluggy.ai não abre da sessão na nuvem).
+- `agenda.js` também sugere **contas que se repetem** (`sugestoesRecorrentes`/`cartaoRecorrentes`: 1x por mês, valor ±15%, ≥ 3 dos últimos
+  6 meses, ainda ativas, não agendadas; "✕" guarda em `apg-recorrentes-ign`).
 - `cidades.js` + `planilha-config.js` — tela "Cidades de SC" (aba interna `cidades`, entrada pelo cartão em
   Planos), espelho da planilha do Google "Cidades_SC_visitadas" (aba Cidades). A planilha é a fonte: o app
   fala com ela por uma ponte em Apps Script (`apps-script/Codigo.gs`, publicada como App da Web; a URL vai em

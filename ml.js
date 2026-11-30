@@ -39,6 +39,9 @@ const ML = (() => {
     if (x.banco) f.add('bc:' + x.banco);
     if (x.meio) f.add('me:' + x.meio);
     if (x.titular) f.add('ti:' + semAcentoApp(x.titular));
+    // Pistas da Pluggy: categoria que o banco deu e ramo de atividade (CNAE) da loja.
+    if (x.catBanco) f.add('cb:' + semAcentoApp(x.catBanco));
+    if (x.cnae) f.add('cn:' + String(x.cnae).slice(0, 4));
     const v = Math.abs(parseValor(x.valor));
     if (v) { f.add('v:' + Math.round(Math.log2(v))); f.add('ve:' + v.toFixed(2)); }
     if (/^\d{4}-\d{2}-\d{2}$/.test(x.data || '')) {

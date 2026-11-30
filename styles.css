@@ -1195,3 +1195,32 @@ button.chip.ativo { background: var(--ink); color: var(--ink-text); border-color
 /* ---------- 🏦 Pluggy (pluggy.js) ---------- */
 .pluggy-itens { display: grid; gap: 6px; }
 .escolhas.pluggy-contas { grid-template-columns: 1fr; }
+.pluggy-todas { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px; border-radius: 18px; background: var(--soft); }
+.pl-novas { font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--acento); color: #fff; margin-left: 4px; vertical-align: middle; }
+.pl-bancos { margin-bottom: 22px; }
+.pl-linha { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.pl-linha > span { display: flex; flex-direction: column; min-width: 0; }
+.pl-linha small { color: var(--muted); font-size: 12px; }
+.pl-linha b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pl-linha.pl-sub { padding-left: 18px; font-size: 14px; }
+.pl-linha.total { border-bottom: 0; font-weight: 600; }
+.pl-cartao { display: grid; gap: 4px; padding: 10px 0 12px; border-top: 1px solid var(--line); }
+.pl-cartao .pl-linha { border: 0; padding: 0; }
+.pl-cartao .link { justify-self: start; font-size: 13px; }
+.pl-barra { height: 8px; border-radius: 99px; background: var(--soft-2); overflow: hidden; }
+.pl-barra i { display: block; height: 100%; border-radius: inherit; background: var(--acento); }
+.pl-barra.alto i { background: var(--red); }
+.pl-novas-faixa { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; margin-bottom: 6px; border-radius: 16px;
+  background: color-mix(in srgb, var(--acento) 12%, var(--card)); font-size: 14px; }
+.pl-invest summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.pl-invest summary::-webkit-details-marker { display: none; }
+.pl-invest summary > span { display: flex; flex-direction: column; }
+.pl-invest summary small { color: var(--muted); font-size: 12px; }
+.pl-parcelas { margin-top: 18px; }
+.pl-mes { display: grid; grid-template-columns: 56px 1fr auto; align-items: center; gap: 10px; padding: 5px 0; font-size: 14px; }
+.pl-mes b { font-variant-numeric: tabular-nums; }
+.pl-fonte { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; margin: -4px 0 12px;
+  border-radius: 16px; background: var(--soft); font-size: 14px; }
+.pl-fonte .acoes { display: flex; align-items: center; gap: 10px; }
+.ag-sug .mov { cursor: default; }
+.ag-sug .acoes { display: flex; align-items: center; gap: 6px; }

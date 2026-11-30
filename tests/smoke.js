@@ -1056,7 +1056,7 @@ async function buscarDoBanco(navegador, url, erros) {
   confere(await p.locator('#pluggy-form input[name=conta]').count() === 2 && await p.isVisible('#pluggy-form >> text=MeuPluggy'), 'lista as contas da Pluggy e quando a conexão foi atualizada');
   confere(await p.inputValue('#pluggy-form [name=banco]') === 'Inter' && await p.inputValue('#pluggy-form [name=titular]') === 'Maria' &&
     await p.inputValue('#pluggy-form [name=de]') === await p.evaluate(() => somaDias(hoje(), -30)), 'sugere banco pelo nome da conta, titular e os últimos 30 dias');
-  await p.click('#modal button.pri');
+  await p.click('#modal .modal-acoes button.pri');
   await p.waitForFunction(() => ui.triagem && ui.triagem.arquivo.startsWith('Pluggy'));
   const tri = await p.evaluate(() => ui.triagem);
   const pix = tri.itens.find(i => i.origem === 'pluggy:tx1'), sal = tri.itens.find(i => i.origem === 'pluggy:tx2');
@@ -1075,9 +1075,104 @@ async function buscarDoBanco(navegador, url, erros) {
   await p.waitForSelector('#pluggy-form');
   confere(await p.isVisible('#pluggy-form >> text=buscado até') && await p.inputValue('#pluggy-form [name=de]') === await p.evaluate(() => somaDias(hoje(), -5)),
     'lembra até quando já buscou e continua dali (com folga de 5 dias)');
-  await p.click('#modal button.pri');
+  await p.click('#modal .modal-acoes button.pri');
   await p.waitForFunction(() => ui.triagem && ui.triagem.itens.some(i => i.origem === 'pluggy:tx1' && i.estado === 'duplicado'));
   confere(true, 'buscar de novo não duplica o que já foi lançado');
+  await ctx.close();
+}
+
+// Bancos e cartões (Pluggy simulada): retrato das contas no Início, fatura, limite, "buscar todas", parcelas,
+// plano ligado a uma caixinha e contas que se repetem.
+async function bancosECartoes(navegador, url, erros) {
+  console.log('Bancos, cartões, parcelas e recorrentes (Pluggy simulada)');
+  const PONTE = 'https://script.google.com/macros/s/TESTE/exec';
+  const pedidos = [];
+  const dia = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv'); };
+  const ctx = await navegador.newContext();
+  await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = { apiKey: "teste" };' }));
+  await ctx.route('**/planilha-config.js', r => r.fulfill({ contentType: 'text/javascript', body: `window.PLANILHA_CIDADES = { url: '${PONTE}', id: 'abc' };` }));
+  await ctx.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({
+    contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: FIREBASE_FALSO[r.request().url().split('/').pop()] }));
+  await ctx.route(PONTE, r => {
+    const pedido = JSON.parse(r.request().postData()); pedidos.push(pedido);
+    let corpo = { ok: true, cidades: [] };
+    if (pedido.acao === 'tarefas') corpo = { ok: true, enviados: 0, falhas: [] };
+    if (pedido.acao === 'pluggy' && pedido.tipo === 'contas') corpo = { ok: true,
+      itens: [{ id: 'it1', conector: 'MeuPluggy', status: 'UPDATED', atualizado: new Date().toISOString(), erro: '' }],
+      contas: [
+        { id: 'acc1', itemId: 'it1', tipo: 'BANK', subtipo: 'CHECKING_ACCOUNT', nome: 'BANCO INTER', apelido: '', numero: '123-4', saldo: 904.53, dono: 'MARIA TESTE',
+          investidoAuto: 904.53, reservas: [{ id: 'cx1', nome: 'Casamento', valor: 3100 }], credito: null },
+        { id: 'acc2', itemId: 'it1', tipo: 'CREDIT', subtipo: 'CREDIT_CARD', nome: 'GOLD', apelido: '', numero: '3265', saldo: 4438.68, dono: 'MARIA TESTE', reservas: [],
+          credito: { limite: 4870, disponivel: 431.32, vencimento: '', fechamento: '', minimo: 309.83, bandeira: 'MASTERCARD', nivel: 'GOLD' },
+          faturas: [{ id: 'f1', vencimento: dia(5), fechamento: dia(-2), total: 1234.56, minimo: 200 }] }],
+      investimentos: [{ id: 'inv1', itemId: 'it1', nome: 'CDB Liquidez', tipo: 'FIXED_INCOME', subtipo: 'CDB', saldo: 500, vencimento: '' }],
+      novas: { acc1: { n: 3, nome: 'BANCO INTER' } } };
+    if (pedido.acao === 'pluggy' && pedido.tipo === 'transacoes') corpo = { ok: true, transacoes: pedido.conta === 'acc1'
+      ? [{ id: 'b1', data: dia(-1) + 'T15:00:00.000Z', desc: 'COMPRA MERCADINHO XYZ', raw: '', tipo: 'DEBIT', valor: -80, saldo: 900, status: 'POSTED', categoria: 'Groceries', cnae: '4711302' }]
+      : [{ id: 'c1', data: dia(-2) + 'T00:00:00.000Z', desc: 'LOJA DE SAPATOS', raw: '', tipo: 'DEBIT', valor: 150, status: 'POSTED', parcela: 2, parcelas: 5, loja: 'Loja de Sapatos' }] };
+    r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(corpo) });
+  });
+  const p = await ctx.newPage();
+  p.on('pageerror', e => erros.push('Bancos: ' + e.message));
+  p.on('dialog', d => d.accept());
+  await p.addInitScript(() => { window.__email = 'ok@gmail.com'; });
+  await p.goto(url);
+  await p.click('text=Entrar com Google');
+  await p.waitForSelector('.pl-bancos');
+  const card = (await p.textContent('.pl-bancos')).replace(/\s/g, ' ');
+  confere(card.includes('BANCO INTER') && card.includes('904,53') && card.includes('Casamento') && card.includes('Investimentos') && card.includes('1.404,53'),
+    'Início mostra saldo real, caixinha e total nos bancos (conta + investimentos)');
+  confere(card.includes('GOLD') && card.includes('1.234,56') && card.includes('91% do limite') && await p.locator('.pl-barra.alto').count() === 1,
+    'cartão mostra a fatura, o vencimento e o limite usado (alerta acima de 80%)');
+  confere(card.includes('3 transações novas'), 'avisa quantas transações novas chegaram no banco');
+  // Agendar a fatura.
+  await p.click('[data-a=pluggyAgendarFatura]');
+  confere(await p.inputValue('#ag-form [name=valor]') === '1234.56' && await p.inputValue('#ag-form [name=inicio]') === dia(5), 'agendar fatura já vem com valor e vencimento');
+  await p.click('#modal button.pri');
+  await p.waitForFunction(() => (db.agendados || []).some(a => a.pluggyConta === 'acc2' && a.desc === 'Fatura GOLD'));
+  await p.waitForSelector('.pl-bancos >> text=Fatura já está nos lançamentos futuros');
+  confere(true, 'fatura agendada fica marcada no cartão');
+  // Buscar todas as contas pela faixa de novidades.
+  await p.click('[data-a=pluggyTodas]');
+  await p.waitForFunction(() => ui.triagem && ui.triagem.varias && ui.triagem.itens.length === 2);
+  const tri = await p.evaluate(() => ui.triagem);
+  const merc = tri.itens.find(i => i.origem === 'pluggy:b1'), sap = tri.itens.find(i => i.origem === 'pluggy:c1');
+  confere(merc.banco === 'Inter' && merc.meio === 'debito' && sap.banco === 'Inter' && sap.meio === 'credito' && sap.titular === 'Maria',
+    '"buscar todas" junta as contas numa triagem, cada item com o seu banco/tipo (cartão sem banco no nome herda o da conta)');
+  confere(merc.categoria === 'Mercado' && merc.catBanco === 'Groceries', 'sem histórico, usa a categoria que o banco deu');
+  confere(sap.desc.includes('(2/5)') && sap.parcela === 2 && sap.parcelas === 5, 'parcela do cartão vem na descrição e guardada');
+  confere(pedidos.filter(x => x.tipo === 'transacoes').every(x => x.marcar === true), 'avisa a ponte que buscou até hoje (o aviso diário recomeça dali)');
+  await p.click(`[data-a=triConfirmar][data-v="${sap.id}"]`);
+  await p.waitForFunction(() => db.lancamentos.some(l => l.origem === 'pluggy:c1'));
+  const lanc = await p.evaluate(() => db.lancamentos.find(l => l.origem === 'pluggy:c1'));
+  confere(lanc.banco === 'Inter' && lanc.meio === 'credito' && lanc.titular === 'Maria' && lanc.parcelas === 5 && lanc.contaPluggy === 'acc2', 'confirmar grava banco, tipo, titular e parcela de cada conta');
+  // Parcelas que vêm por aí (Finanças).
+  await p.click('.nav >> text=Finanças');
+  await p.waitForSelector('.pl-parcelas');
+  const parc = (await p.textContent('.pl-parcelas')).replace(/\s/g, ' ');
+  confere(parc.includes('parcela 2 de 5') && parc.includes('faltam 3') && parc.includes('450,00'), 'Finanças mostra as parcelas que ainda vão cair');
+  // Plano ligado à caixinha.
+  await p.evaluate(() => { db.planos.push({ id: 'pc', tipo: 'casamento', nome: 'Casamento', dataAlvo: '', meta: 20000, notas: '', itens: [], tarefas: [],
+    aportes: [{ id: 'a1', valor: 3000, data: hoje(), obs: '' }] }); salvar(); });
+  await p.click('.nav >> text=Planos'); await p.click('.plano:has-text("Casamento")');
+  await p.click('[data-a=pluggyLigar]');
+  await p.click('#modal label:has-text("Casamento · ")');
+  await p.click('#modal button.pri');
+  await p.waitForSelector('.pl-fonte >> text=Ajustar guardado');
+  await p.click('[data-a=pluggyAjustar]');
+  await p.waitForFunction(() => guardado(plano('pc')) === 3100);
+  confere(await p.isVisible('.pl-fonte >> text=bate com o guardado'), 'plano ligado à caixinha ajusta o guardado para o valor do banco');
+  // Contas que se repetem (Lançamentos futuros).
+  await p.evaluate(() => { [0, 1, 2, 3].forEach(k => db.lancamentos.push({ id: 'nf' + k, tipo: 'despesa', desc: 'Netflix', categoria: 'Assinaturas', valor: 55.9,
+    data: mesDesloc(mesAtual(), -k) + '-05' })); salvar(); });
+  await p.click('.nav >> text=Finanças'); await p.click('[data-a=aba][data-v=agenda]');
+  await p.waitForSelector('.ag-sug >> text=Netflix');
+  await p.click('.ag-sug [data-a=agSugerir]');
+  confere(await p.inputValue('#ag-form [name=desc]') === 'Netflix' && await p.inputValue('#ag-form [name=valor]') === '55.9' && await p.isChecked('#ag-form input[name=repete][value=mensal]'),
+    'sugere agendar o que se repete todo mês, já preenchido');
+  await p.click('#modal button.pri');
+  await p.waitForFunction(() => db.agendados.some(a => a.desc === 'Netflix' && a.repete === 'mensal'));
+  confere(!(await p.isVisible('.ag-sug >> text=Netflix')), 'depois de agendada, a sugestão some');
   await ctx.close();
 }
 
@@ -1100,6 +1195,7 @@ async function buscarDoBanco(navegador, url, erros) {
     await cotacoesFornecedores(navegador, url, erros);
     await preencherComIA(navegador, url, erros);
     await buscarDoBanco(navegador, url, erros);
+    await bancosECartoes(navegador, url, erros);
     if (erros.length) throw new Error('Erros de JavaScript na página:\n' + erros.join('\n'));
     console.log('\nTudo certo ✅');
   } catch (e) {

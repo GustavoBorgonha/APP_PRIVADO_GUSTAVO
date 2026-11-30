@@ -332,7 +332,7 @@ function avisoTriagem() {
   return `<div class="card tri-pausada">
     <span class="mov-ic">🧾</span>
     <div class="mov-txt"><strong>Triagem em andamento</strong>
-      <small>${esc(t.banco)} ${t.meio === 'credito' ? 'crédito' : 'débito'} · ${esc(t.arquivo)} · ${pend} ${pend === 1 ? 'pendente' : 'pendentes'}${ok ? ` · ${ok} ${ok === 1 ? 'confirmado' : 'confirmados'}` : ''}</small></div>
+      <small>${t.varias ? '' : `${esc(t.banco)} ${t.meio === 'credito' ? 'crédito' : 'débito'} · `}${esc(t.arquivo)} · ${pend} ${pend === 1 ? 'pendente' : 'pendentes'}${ok ? ` · ${ok} ${ok === 1 ? 'confirmado' : 'confirmados'}` : ''}</small></div>
     <div class="acoes"><button class="btn" data-a="descartarTriagem">Descartar</button><button class="btn pri" data-a="retomarTriagem">Continuar triagem</button></div>
   </div>`;
 }
@@ -373,6 +373,8 @@ function vInicio() {
       ${atalho('aba', 'extratos', IC.importar, 'Extratos')}
       ${atalho('aba', 'contas', IC.extrato, 'Conta corrente')}
     </div>
+
+    ${cartaoBancos()}
 
     <div class="topo secao"><h2>Meus planos</h2><button class="link" data-a="novoPlano">+ Novo plano</button></div>
     ${db.planos.length ? `<div class="planos carrossel">${db.planos.map(cardPlano).join('')}</div>`
@@ -463,7 +465,8 @@ function vFinancas() {
           <span class="muted small">${(v / des * 100).toFixed(0)}%</span><span class="small">${din(v)}</span></div>`).join('')
       : '<div class="muted small">Sem despesas no mês.</div>'}
       </div>
-    </div>`;
+    </div>
+    ${cartaoParcelas()}`;
 }
 
 /* ---------- triagem de extrato importado ----------
@@ -474,7 +477,7 @@ function cartaoTriagem(i) {
   return `<div class="card tri">
     <div class="tri-topo">
       <span class="mov-ic ${i.tipo}">${iconeCat(i.categoria, i.tipo)}</span>
-      <div class="tri-orig"><small>No extrato · ${fmtData(i.data)}${i.hora ? ' · ' + i.hora : ''}</small><span>${esc(i.bruto)}</span>${linhaDetalhes(i)}</div>
+      <div class="tri-orig"><small>${i.contaRot ? esc(i.contaRot) + ' · ' : 'No extrato · '}${fmtData(i.data)}${i.hora ? ' · ' + i.hora : ''}</small><span>${esc(i.bruto)}</span>${linhaDetalhes(i)}</div>
       <strong class="tri-valor ${i.tipo === 'receita' ? 'pos' : ''}">${i.tipo === 'receita' ? '+' : '−'} ${din(i.valor)}</strong>
     </div>
     ${i.forcar ? '<p class="tri-aviso forte">⚠️ Este movimento já foi importado antes. Confirmar vai lançar de novo.</p>' : ''}
@@ -534,13 +537,15 @@ function linhaDetalhes(x) {
 function confirmarItem(i) {
   const t = ui.triagem, desc = String(i.desc || '').trim(), valor = Math.abs(parseValor(i.valor));
   const l = { id: uid(), tipo: i.tipo, desc, categoria: String(i.categoria || '').trim() || 'Outros', valor, data: i.data, fixo: !!i.fixo,
-    origem: i.origem, banco: t.banco, meio: t.meio, titular: t.titular || '', bruto: i.bruto || '', hora: i.hora || '',
+    // Banco/meio/titular/meta do item valem mais que os da triagem ("Buscar todas as contas" junta várias contas).
+    origem: i.origem, banco: i.banco || t.banco, meio: i.meio || t.meio, titular: i.titular || t.titular || '', bruto: i.bruto || '', hora: i.hora || '',
     operacao: i.operacao || '', cidade: i.cidade || '', instituicao: i.instituicao || '', dataCompra: i.dataCompra || '',
     lote: t.lote, loteArquivo: t.arquivo, loteEm: t.em };
   if (typeof i.saldoBanco === 'number') l.saldoBanco = i.saldoBanco;
-  if (typeof i.seq === 'number') l.seq = i.seq;   // ordem real dentro do extrato (para o saldo do dia bater)   // saldo depois do movimento, como o banco informou
+  if (typeof i.seq === 'number') l.seq = i.seq;
+  ['parcela', 'parcelas', 'catBanco', 'cnae', 'contaPluggy'].forEach(k => { if (i[k]) l[k] = i[k]; });   // dados extras da Pluggy   // ordem real dentro do extrato (para o saldo do dia bater)   // saldo depois do movimento, como o banco informou
   // Dados gerais do extrato (agência, conta, saldo final, quando foi gerado), para a conta corrente e o histórico.
-  const m = t.meta || {};
+  const m = i.meta || t.meta || {};
   if (m.agencia) l.loteAgencia = m.agencia;
   if (m.conta) l.loteConta = m.conta;
   if (typeof m.saldoFinal === 'number') { l.loteSaldo = m.saldoFinal; l.loteSaldoData = m.saldoData || ''; }
@@ -653,7 +658,7 @@ function vTriagem() {
     <div class="topo">
       <div><button class="btn mini voltar" data-a="sairTriagem" title="A triagem fica salva para continuar depois">${IC.voltar} Extratos</button>
         <h1 style="margin-top:10px">Triagem do extrato</h1>
-        <p class="sub" style="margin:0"><span class="selo">${esc(t.banco)} · ${t.meio === 'credito' ? 'cartão de crédito' : 'conta (débito)'}${t.titular ? ' · ' + esc(t.titular) : ''}</span>
+        <p class="sub" style="margin:0"><span class="selo">${t.varias ? 'Várias contas' : `${esc(t.banco)} · ${t.meio === 'credito' ? 'cartão de crédito' : 'conta (débito)'}${t.titular ? ' · ' + esc(t.titular) : ''}`}</span>
           ${infoExtrato(t.meta || {})}
           ${esc(t.arquivo)} · nada entra nas suas finanças sem você confirmar.</p></div>
       <div class="acoes">${pend.length ? '<button class="btn pri" data-a="triAuto">⚡ Triagem automática</button>' : ''}
@@ -785,6 +790,7 @@ function vPlano(p) {
 
     <div class="cols-2">
       <div class="card"><h2>Dinheiro guardado</h2>
+        ${blocoBancoPlano(p)}
         ${p.aportes.length ? `<table class="tabela"><tbody>${p.aportes.slice().sort((a, b) => b.data.localeCompare(a.data)).map(a => `<tr>
           <td>${fmtData(a.data)}</td><td class="muted">${esc(a.obs || '')}</td><td class="num ${a.valor < 0 ? 'neg' : 'pos'}">${din(a.valor)}</td>
           <td class="num"><button class="x" data-a="apagarAporte" data-p="${p.id}" data-v="${a.id}" title="Remover">✕</button></td></tr>`).join('')}</tbody></table>`

@@ -272,6 +272,7 @@ function avisarNovas(dados) {
 
 // Relógio a cada 5 minutos (criado por instalarAvisos): reenvia o que falhou, lembra na hora e manda o resumo das 8h.
 function avisosDeHora() {
+  try { pluggyDiario(); } catch (e) { Logger.log('Aviso do banco: ' + e); }
   const dados = lerGrande('tarefas');
   if (!dados || !temToken()) return;
   const trava = LockService.getScriptLock();
@@ -550,23 +551,49 @@ function pluggyGet(caminho) {
 function itensPluggy() { return PLUGGY_ITENS.filter(function (x) { return x && x.indexOf('COLE_AQUI') < 0; }); }
 function contasDoItem(id) {
   return (pluggyGet('accounts?itemId=' + encodeURIComponent(id)).results || []).map(function (a) {
+    const cd = a.creditData, bd = a.bankData || {};
+    const dia = function (d) { return d ? String(d).slice(0, 10) : ''; };
     return { id: a.id, itemId: a.itemId, tipo: a.type, subtipo: a.subtype, nome: a.name, apelido: a.marketingName || '',
-      numero: a.number || '', saldo: a.balance, dono: a.owner || '', moeda: a.currencyCode };
+      numero: a.number || '', saldo: a.balance, dono: a.owner || '', moeda: a.currencyCode,
+      investidoAuto: typeof bd.automaticallyInvestedBalance === 'number' ? bd.automaticallyInvestedBalance : null,
+      reservas: (bd.reservedBalances || []).map(function (r) {
+        return { id: r.identification, nome: r.name || 'Caixinha', valor: (r.availableAmounts || []).reduce(function (t, x) { return t + (Number(x.amount) || 0); }, 0) };
+      }),
+      credito: cd ? { limite: cd.creditLimit, disponivel: cd.availableCreditLimit, vencimento: dia(cd.balanceDueDate), fechamento: dia(cd.balanceCloseDate),
+        minimo: cd.minimumPayment, bandeira: cd.brand || '', nivel: cd.level || '' } : null };
   });
 }
+// Faturas do cartão (as 3 mais recentes pelo vencimento).
+function faturasDaConta(id) {
+  try {
+    return (pluggyGet('bills?accountId=' + encodeURIComponent(id)).results || []).map(function (b) {
+      return { id: b.id, vencimento: String(b.dueDate || '').slice(0, 10), fechamento: String(b.billClosingDate || '').slice(0, 10), total: b.totalAmount, minimo: b.minimumPaymentAmount };
+    }).sort(function (x, y) { return x.vencimento < y.vencimento ? 1 : -1; }).slice(0, 3);
+  } catch (e) { return []; }
+}
+function investimentosDoItem(id) {
+  try {
+    return (pluggyGet('investments?itemId=' + encodeURIComponent(id) + '&pageSize=500').results || []).map(function (v) {
+      return { id: v.id, itemId: v.itemId, nome: v.name || v.type, tipo: v.type, subtipo: v.subtype || '', saldo: v.balance, rentabilidade: v.lastTwelveMonthsRate, vencimento: String(v.dueDate || '').slice(0, 10) };
+    });
+  } catch (e) { return []; }
+}
 function pluggyContas() {
-  const itens = [], contas = [];
+  const itens = [], contas = [], investimentos = [];
   itensPluggy().forEach(function (id) {
     try {
       const it = pluggyGet('items/' + encodeURIComponent(id));
       itens.push({ id: id, conector: (it.connector || {}).name || '', status: it.status, atualizado: it.lastUpdatedAt || '',
         erro: it.error ? (it.error.message || it.error.code || '') : '' });
-      Array.prototype.push.apply(contas, contasDoItem(id));
+      contasDoItem(id).forEach(function (c) { if (c.tipo === 'CREDIT') c.faturas = faturasDaConta(c.id); contas.push(c); });
+      Array.prototype.push.apply(investimentos, investimentosDoItem(id));
     } catch (e) {
       itens.push({ id: id, conector: '', status: 'ERRO', atualizado: '', erro: String(e.message || e) });
     }
   });
-  return { ok: true, itens: itens, contas: contas };
+  const props = PropertiesService.getScriptProperties();
+  return { ok: true, itens: itens, contas: contas, investimentos: investimentos,
+    novas: JSON.parse(props.getProperty('pluggyNovas') || '{}'), novasEm: props.getProperty('pluggyNovasEm') || '' };
 }
 function pluggyTransacoes(p) {
   const conta = String(p.conta || '');
@@ -586,14 +613,85 @@ function pluggyTransacoes(p) {
         metodo: pd.paymentMethod || '', pagador: (pd.payer || {}).name || '', recebedor: (pd.receiver || {}).name || '',
         docPagador: ((pd.payer || {}).documentNumber || {}).value || '', docRecebedor: ((pd.receiver || {}).documentNumber || {}).value || '',
         loja: (t.merchant || {}).name || (t.merchant || {}).businessName || '', operacao: t.operationType || '',
-        compra: cc.purchaseDate || '', parcela: cc.installmentNumber || null, parcelas: cc.totalInstallments || null, quando: cc.transactionDateTime || '' });
+        compra: cc.purchaseDate || '', parcela: cc.installmentNumber || null, parcelas: cc.totalInstallments || null, quando: cc.transactionDateTime || '',
+        categoria: t.category || '', cnae: (t.merchant || {}).cnae || '', ramo: (t.merchant || {}).category || '' });
     });
     const m = j.next && /[?&]after=([^&]+)/.exec(j.next);
     if (!m) break;
     q = q.replace(/&after=[^&]*/, '') + '&after=' + m[1];
   }
+  // O app levou as transações desta conta até agora: o aviso diário passa a contar só as que chegarem depois.
+  if (p.marcar) {
+    const props = PropertiesService.getScriptProperties();
+    const visto = JSON.parse(props.getProperty('pluggyVisto') || '{}'), novas = JSON.parse(props.getProperty('pluggyNovas') || '{}');
+    visto[conta] = new Date().toISOString(); delete novas[conta];
+    props.setProperty('pluggyVisto', JSON.stringify(visto)); props.setProperty('pluggyNovas', JSON.stringify(novas));
+  }
   return { ok: true, transacoes: lista };
 }
+
+/* ---------- aviso diário do banco (Telegram) ----------
+   Uma vez por dia (HORA_BANCO), pelo relógio dos avisos: conta as transações que chegaram na Pluggy desde a última
+   busca do app (createdAtFrom), avisa fatura vencendo em até 3 dias e limite do cartão acima de 80% (1 vez por mês).
+   Vai para o grupo do casal (ou para cada pessoa conectada). */
+const HORA_BANCO = 9;
+function pluggyDiario(forcar) {
+  if (!temPluggy()) return 'Pluggy não configurada.';
+  const props = PropertiesService.getScriptProperties();
+  const agora = new Date(), hojeTxt = Utilities.formatDate(agora, FUSO, 'yyyy-MM-dd');
+  if (!forcar && (Number(Utilities.formatDate(agora, FUSO, 'H')) !== HORA_BANCO || props.getProperty('pluggyDiaEm') === hojeTxt)) return '';
+  props.setProperty('pluggyDiaEm', hojeTxt);
+  const visto = JSON.parse(props.getProperty('pluggyVisto') || '{}'), avisados = JSON.parse(props.getProperty('pluggyAvisados') || '{}');
+  const novas = {}, linhas = [], alertas = [];
+  const daqui3 = Utilities.formatDate(new Date(agora.getTime() + 3 * 864e5), FUSO, 'yyyy-MM-dd'), mes = hojeTxt.slice(0, 7);
+  const brl = function (v) { return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.'); };
+  itensPluggy().forEach(function (id) {
+    let contas = [];
+    try { contas = contasDoItem(id); } catch (e) { alertas.push('⚠️ Conexão com o banco com erro: ' + html(String(e.message || e).slice(0, 120))); return; }
+    contas.forEach(function (c) {
+      const nome = c.apelido || c.nome || 'Conta';
+      if (!visto[c.id]) { visto[c.id] = agora.toISOString(); }
+      else {
+        let n = 0, q = 'v2/transactions?accountId=' + encodeURIComponent(c.id) + '&createdAtFrom=' + encodeURIComponent(visto[c.id]);
+        for (let pag = 0; pag < 10; pag++) {
+          const j = pluggyGet(q);
+          n += (j.results || []).filter(function (t) { return t.status !== 'PENDING'; }).length;
+          const m = j.next && /[?&]after=([^&]+)/.exec(j.next);
+          if (!m) break;
+          q = q.replace(/&after=[^&]*/, '') + '&after=' + m[1];
+        }
+        if (n) { novas[c.id] = { n: n, nome: nome }; linhas.push('• ' + html(nome) + ': ' + n); }
+      }
+      if (c.tipo !== 'CREDIT' || !c.credito) return;
+      const fat = faturasDaConta(c.id).filter(function (f) { return f.vencimento >= hojeTxt && f.vencimento <= daqui3; })[0];
+      if (fat && !avisados['fat:' + c.id + ':' + fat.vencimento]) {
+        avisados['fat:' + c.id + ':' + fat.vencimento] = hojeTxt;
+        alertas.push('💳 Fatura do <b>' + html(nome) + '</b> de ' + brl(fat.total) + ' vence ' + (fat.vencimento === hojeTxt ? '<b>hoje</b>' : 'em ' + dataBr(fat.vencimento)) + '.');
+      }
+      const lim = c.credito.limite, disp = c.credito.disponivel;
+      if (lim && typeof disp === 'number' && (lim - disp) / lim >= 0.8 && !avisados['lim:' + c.id + ':' + mes]) {
+        avisados['lim:' + c.id + ':' + mes] = hojeTxt;
+        alertas.push('🚨 O cartão <b>' + html(nome) + '</b> já usou ' + Math.round((lim - disp) / lim * 100) + '% do limite (sobram ' + brl(disp) + ').');
+      }
+    });
+  });
+  // Guarda só os avisos dos últimos 60 dias.
+  const limite = Utilities.formatDate(new Date(agora.getTime() - 60 * 864e5), FUSO, 'yyyy-MM-dd');
+  Object.keys(avisados).forEach(function (k) { if (avisados[k] < limite) delete avisados[k]; });
+  props.setProperty('pluggyVisto', JSON.stringify(visto)); props.setProperty('pluggyAvisados', JSON.stringify(avisados));
+  props.setProperty('pluggyNovas', JSON.stringify(novas)); props.setProperty('pluggyNovasEm', agora.toISOString());
+  const total = Object.keys(novas).reduce(function (t, k) { return t + novas[k].n; }, 0);
+  const partes = [];
+  if (total) partes.push('🏦 <b>' + total + (total === 1 ? ' transação nova' : ' transações novas') + ' no banco</b> para revisar:\n' + linhas.join('\n') + '\nNo app: Extratos → 🏦 Buscar do banco.');
+  Array.prototype.push.apply(partes, alertas);
+  if (!partes.length || !temToken()) return partes.join('\n\n') || 'Nada novo.';
+  const chats = JSON.parse(props.getProperty('tgChats') || '{}');
+  const destinos = chats._grupo ? [chats._grupo] : Object.keys(chats).filter(function (k) { return k !== '_grupo'; }).map(function (k) { return chats[k]; });
+  destinos.forEach(function (ch) { mandar(ch, partes.join('\n\n')); });
+  return partes.join('\n\n');
+}
+// Para testar no editor: manda agora o aviso do banco (mesmo fora das 9h).
+function testarAvisoBanco() { Logger.log(pluggyDiario(true)); }
 
 // Para testar no editor: escolha "testarPluggy" e clique em Executar; o resultado aparece no registro.
 function testarPluggy() {

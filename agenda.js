@@ -99,6 +99,7 @@ function vAgenda() {
     </div>
     ${App.modo === 'nuvem' && App.semNuvem.agendados ? `<p class="tri-aviso forte" style="margin:0 0 16px">⚠️ Os agendamentos estão salvos só neste aparelho:
       ${App.semNuvem.agendados === 'regras' ? 'falta atualizar as regras do Firebase (veja o CONFIGURAR.md).' : 'não foi possível falar com a nuvem.'}</p>` : ''}
+    ${cartaoRecorrentes()}
     ${v.length ? `<div class="card ag-aviso"><h2>🔔 Para confirmar</h2><div class="movs">${v.map(o => linhaOcorrencia(o, true)).join('')}</div></div>` : ''}
     <div class="cols-2">
       <div class="card"><h2>Próximos 90 dias</h2>
@@ -117,9 +118,60 @@ function vAgenda() {
     </div>`;
 }
 
-function modalAgenda(a) {
+/* ---------- contas que se repetem ----------
+   Despesas que aparecem 1 vez por mês, com valor parecido (±15%), em pelo menos 3 dos últimos 6 meses e ainda ativas
+   (assinaturas, luz, academia, aluguel por Pix…) e que ainda não estão agendadas. "Não sugerir" fica no aparelho. */
+function lerIgnorados() { try { return JSON.parse(localStorage.getItem('apg-recorrentes-ign')) || []; } catch (e) { return []; } }
+function sugestoesRecorrentes() {
+  const desde = mesDesloc(mesAtual(), -6), ativo = mesDesloc(mesAtual(), -2) + '-01', ignorados = lerIgnorados();
+  const agendadas = new Set((db.agendados || []).map(a => chaveMov(a.desc)));
+  const grupos = new Map();
+  db.lancamentos.filter(l => l.tipo === 'despesa' && l.data.slice(0, 7) >= desde && contaNoSaldo(l) && !l.agendaId && !l.parcelas &&
+    !/\(\d{1,2}\/\d{1,2}\)\s*$/.test(l.desc || '')).forEach(l => {
+    const k = chaveMov(l.desc); if (!k || k.length < 3) return;
+    if (!grupos.has(k)) grupos.set(k, []);
+    grupos.get(k).push(l);
+  });
+  const mediana = xs => { const v = xs.slice().sort((a, b) => a - b); return v[Math.floor(v.length / 2)]; };
+  const out = [];
+  grupos.forEach((ls, k) => {
+    if (agendadas.has(k) || ignorados.includes(k)) return;
+    const meses = new Set(ls.map(l => l.data.slice(0, 7)));
+    if (meses.size < 3 || ls.length > meses.size * 1.5) return;   // várias vezes no mês (mercado, Uber): não é conta fixa
+    const med = mediana(ls.map(l => l.valor));
+    const perto = ls.filter(l => Math.abs(l.valor - med) <= med * 0.15);
+    if (new Set(perto.map(l => l.data.slice(0, 7))).size < 3) return;
+    const ult = ls.slice().sort((a, b) => b.data.localeCompare(a.data))[0];
+    if (ult.data < ativo) return;   // parou de aparecer
+    out.push({ chave: k, desc: ult.desc, valor: Math.round(med * 100) / 100, categoria: ult.categoria, dia: mediana(perto.map(l => +l.data.slice(8))), meses: meses.size });
+  });
+  return out.sort((a, b) => b.meses - a.meses || b.valor - a.valor).slice(0, 8);
+}
+// Próximo dia "dia" a partir de amanhã (dia 31 vira o último dia do mês).
+function proximoDia(dia) {
+  const [a, m] = hoje().split('-').map(Number);
+  for (let k = 0; k < 2; k++) {
+    const x = new Date(a, m - 1 + k, 1), ultimo = new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate();
+    const d = isoData(x.getFullYear(), x.getMonth() + 1, Math.min(dia, ultimo));
+    if (d > hoje()) return d;
+  }
+  return somaDias(hoje(), 1);
+}
+function cartaoRecorrentes() {
+  const sug = sugestoesRecorrentes();
+  if (!sug.length) return '';
+  return `<div class="card ag-sug"><h2>🔁 Parece que se repete todo mês</h2>
+    <p class="muted small" style="margin:-6px 0 10px">Pelo seu histórico, estas contas aparecem todo mês. Agendar faz o app lembrar e mostrar no "A pagar".</p>
+    <div class="movs">${sug.map(x => `<div class="mov"><span class="mov-ic despesa">${iconeCat(x.categoria, 'despesa')}</span>
+      <span class="mov-txt"><strong>${esc(x.desc)}</strong><small>~${din(x.valor)} · por volta do dia ${x.dia} · ${x.meses} meses seguidos</small></span>
+      <span class="acoes"><button class="btn mini pri" data-a="agSugerir" data-v="${esc(x.chave)}">Agendar</button><button class="x" data-a="agIgnorarSug" data-v="${esc(x.chave)}" title="Não sugerir mais">✕</button></span></div>`).join('')}</div>
+  </div>`;
+}
+
+function modalAgenda(a, pre) {
   const novo = !a;
-  a = a || { tipo: 'despesa', desc: '', categoria: '', valor: '', inicio: somaDias(hoje(), 1), repete: 'mensal', ate: '' };
+  // pre: campos já preenchidos (fatura do cartão, conta que se repete…).
+  a = a || { tipo: 'despesa', desc: '', categoria: '', valor: '', inicio: somaDias(hoje(), 1), repete: 'mensal', ate: '', ...(pre || {}) };
   const op = (nome, v, rot, atual) => `<label class="escolha"><input type="radio" name="${nome}" value="${v}" ${atual === v ? 'checked' : ''}><span><b>${rot}</b></span></label>`;
   abrirModal(`
     <h2>${novo ? 'Novo agendamento' : 'Editar agendamento'}</h2>
@@ -142,7 +194,7 @@ function modalAgenda(a) {
     if (!dados.desc || !dados.valor || !dados.inicio) { alert('Preencha descrição, valor e data.'); return false; }
     if (dados.ate && dados.ate < dados.inicio) { alert('A data final precisa ser depois da primeira vez.'); return false; }
     db.agendados = db.agendados || [];
-    if (novo) db.agendados.push({ id: 'ag-' + uid(), ...dados, feitos: {}, criadoEm: hoje() });
+    if (novo) db.agendados.push({ id: 'ag-' + uid(), ...dados, ...(pre && pre.pluggyConta ? { pluggyConta: pre.pluggyConta } : {}), feitos: {}, criadoEm: hoje() });
     else Object.assign(a, dados);
     reagir('feliz', novo ? 'Agendado! Eu te lembro no dia 📅' : 'Agendamento atualizado ✨');
   });
@@ -192,6 +244,11 @@ function modalConfirmarAgenda(chave) {
 }
 
 const acoesAgenda = {
+  agSugerir: v => {
+    const x = sugestoesRecorrentes().find(s => s.chave === v); if (!x) return;
+    modalAgenda(null, { tipo: 'despesa', desc: x.desc, categoria: x.categoria, valor: x.valor, inicio: proximoDia(x.dia), repete: 'mensal', ate: '' });
+  },
+  agIgnorarSug: v => { try { localStorage.setItem('apg-recorrentes-ign', JSON.stringify([...lerIgnorados(), v])); } catch (e) { /* sem armazenamento */ } },
   agNovo: () => modalAgenda(),
   agEditar: v => { const a = (db.agendados || []).find(x => x.id === v); if (a) modalAgenda(a); },
   agConfirmar: v => modalConfirmarAgenda(v),

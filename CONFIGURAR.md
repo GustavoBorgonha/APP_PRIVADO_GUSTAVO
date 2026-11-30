@@ -116,8 +116,10 @@ sem você confirmar, e o que já foi lançado aparece como duplicado.
 
 Uso pessoal (grátis): conector **MeuPluggy**.
 1. Crie a conta em **https://meu.pluggy.ai** e conecte lá os seus bancos (Open Finance).
-2. Em **https://dashboard.pluggy.ai**, conecte o conector **MeuPluggy** (com o login do Meu Pluggy) e copie o
-   **Item ID** que aparece. Faça isso dentro dos dias de teste do dashboard: depois do teste, as conexões continuam,
+2. Em **https://dashboard.pluggy.ai**: **Dados Financeiros → Customização → Lista de conectores** → marque **MeuPluggy** → Salvar.
+   Depois abra o **Demo** (Conecte um item demo → Conectar) → **Conectar conta** → **MeuPluggy** → entre com o login do Meu Pluggy e
+   autorize, **uma vez para cada banco** que você tem no Meu Pluggy. Em cada item, **Ver JSON** → copie o campo **`itemId`**
+   (não o `id` das contas, nem o código que aparece no endereço de meu.pluggy.ai). Funciona mesmo depois do teste do dashboard acabar. Faça isso dentro dos dias de teste do dashboard: depois do teste, as conexões continuam,
    mas não dá para criar novas.
 3. No dashboard, copie o **Client ID** e o **Client Secret** da aplicação. O Secret é senha: não mande para ninguém.
 4. No Apps Script, cole o código novo de [`apps-script/Codigo.gs`](apps-script/Codigo.gs), preencha de novo
@@ -127,6 +129,14 @@ Uso pessoal (grátis): conector **MeuPluggy**.
 6. **Publicar:** **Implantar → Gerenciar implantações → lápis → Versão: Nova versão → Implantar**.
 
 No app: **Extratos → 🏦 Buscar do banco** → escolha a conta, confira banco/titular e o período → **Buscar**.
-Repita para cada conta (uma triagem por vez). O app lembra até que dia já buscou em cada conta.
+Ou **⚡ Buscar todas as contas** (uma triagem só, cada conta de onde parou). O app lembra até que dia já buscou em cada conta.
 Transações ainda pendentes no banco ficam de fora até serem efetivadas. Os dados são atualizados pelo Meu Pluggy;
 se uma conexão der erro, reconecte o banco em meu.pluggy.ai.
+
+Extras que vêm junto:
+- **Início → 🏦 Bancos e cartões:** saldo real das contas, caixinhas, investimentos e, para cada cartão, a fatura, o vencimento e
+  quanto do limite foi usado, com o botão **📅 Agendar o pagamento da fatura**.
+- **Aviso diário no Telegram (9h):** transações novas para revisar, fatura vencendo em até 3 dias e limite do cartão acima de 80%.
+  Usa o mesmo relógio dos avisos do calendário (`instalarAvisos`). Para testar na hora: função **testarAvisoBanco** → Executar.
+- **Finanças → 💳 Parcelas que vêm por aí**, **Planos → 🔗 Ligar a uma caixinha ou investimento** e, em **Lançamentos futuros**,
+  **🔁 Parece que se repete todo mês** (sugestões para agendar).
