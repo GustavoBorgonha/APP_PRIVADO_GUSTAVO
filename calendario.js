@@ -162,9 +162,10 @@ function vCalendario() {
   const aviso = App.modo === 'nuvem' && (App.semNuvem.tarefas || App.semNuvem.pessoas)
     ? `<p class="tri-aviso forte" style="margin:0 0 16px">⚠️ O calendário está salvo só neste aparelho: ${(App.semNuvem.tarefas || App.semNuvem.pessoas) === 'regras' ? 'falta atualizar as regras do Firebase (veja o CONFIGURAR.md).' : 'não foi possível falar com a nuvem.'}</p>` : '';
   return `
+    ${avisoTarefas()}
     <div class="topo">
       <div><h1>Calendário</h1><p class="sub" style="margin:0">Tarefas do casal, com aviso no Telegram até marcar como vista.</p></div>
-      <div class="acoes">${botaoIA('tarefa')}<button class="btn" data-a="calNova" data-v="rotina">🔁 Nova rotina</button><button class="btn pri" data-a="calNova" data-v="${ui.calDia}">+ Nova tarefa</button></div>
+      <div class="acoes"><button class="btn" data-a="calNova" data-v="rotina">🔁 Nova rotina</button><button class="btn pri" data-a="calNova" data-v="${ui.calDia}">+ Nova tarefa</button></div>
     </div>
     ${aviso}${statusAvisos()}
     ${semPessoas ? `<div class="card"><h2>Primeiro passo: quem usa o calendário</h2>

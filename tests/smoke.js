@@ -55,6 +55,17 @@ async function escolher(p, alvo, nome) {
   await p.locator(`.seletor-painel .seletor-op[data-v="${nome}"]`).click();
 }
 
+// Telas do menu "⋯ Mais" de Finanças (categorias, conta corrente, revisar, lançamentos futuros).
+async function menuFin(p, aba) {
+  await p.click('.nav >> text=Finanças');
+  await p.click('.menu-mais summary');
+  await p.click(`.menu-lista [data-v=${aba}]`);
+}
+// Telas que ficam no menu "Mais" (Extratos, Configurações…).
+async function abrirMais(p, aba) {
+  await p.click('.nav >> text=Mais');
+  await p.click(`.mais-item[data-v=${aba}]`);
+}
 function confere(cond, msg) {
   if (!cond) throw new Error('FALHOU: ' + msg);
   console.log('  ok —', msg);
@@ -71,19 +82,19 @@ async function modoLocal(navegador, url, erros) {
   confere(await p.isVisible('.nav'), 'abre direto, sem login');
 
   // Janelas: no computador, clicar fora não fecha; o X fecha.
-  await p.click('.atalho >> text=Despesa');
+  await p.click('.ini-rapidas [data-v=despesa]');
   await p.fill('[name=desc]', 'meio digitado');
   await p.mouse.click(5, 5);
   confere(await p.isVisible('#modal[open]') && await p.inputValue('[name=desc]') === 'meio digitado', 'no computador, clicar fora da janela não fecha (nem perde o que foi digitado)');
   await p.click('#modal .modal-x');
   confere(!(await p.isVisible('#modal[open]')), 'toda janela tem o X para fechar');
 
-  await p.click('.atalho >> text=Despesa');
+  await p.click('.ini-rapidas [data-v=despesa]');
   await p.selectOption('#lanc-tipo', 'receita');
   await p.fill('[name=valor]', '8000'); await p.fill('[name=desc]', 'Salário');
   await p.click('dialog >> text=Salvar');
   confere(await p.isVisible('.hero .balao.on') && await p.isVisible('.hero .panda-svg.h-feliz'), 'panda fica feliz com a receita');
-  await p.click('.atalho >> text=Despesa');
+  await p.click('.ini-rapidas [data-v=despesa]');
   await p.fill('[name=valor]', '2500'); await p.fill('[name=desc]', 'Aluguel'); await escolher(p, '#lanc-cat', 'Moradia');
   await p.click('dialog >> text=Salvar');
   await p.click('.nav >> text=Início');
@@ -91,7 +102,7 @@ async function modoLocal(navegador, url, erros) {
   confere(saldo.replace(/\s/g, ' ').includes('5.500,00'), 'saldo do mês = 8000 − 2500');
 
   // Transferência entre contas aparece no extrato, mas não mexe no saldo.
-  await p.click('.atalho >> text=Despesa');
+  await p.click('.ini-rapidas [data-v=despesa]');
   await p.fill('[name=valor]', '1000'); await p.fill('[name=desc]', 'Pix para a outra conta'); await escolher(p, '#lanc-cat', 'Transferência entre contas');
   await p.click('dialog >> text=Salvar');
   await p.click('.nav >> text=Início');
@@ -102,7 +113,7 @@ async function modoLocal(navegador, url, erros) {
 
   // Categorias: criar com emoji, usar, renomear (atualiza lançamentos), emoji próprio e excluir.
   await p.click('.nav >> text=Finanças');
-  await p.click('text=🏷️ Categorias');
+  await menuFin(p, 'categorias');
   await p.fill('#cat-busca', 'merc');
   confere(await p.locator('.cat-card:visible').count() === 1 && await p.isVisible('.cat-card:has-text("Mercado")'), 'pesquisa de categorias filtra enquanto digita');
   await p.fill('#cat-busca', 'xyzw');
@@ -119,7 +130,7 @@ async function modoLocal(navegador, url, erros) {
   await p.fill('[name=valor]', '80'); await p.fill('[name=desc]', 'Ração'); await escolher(p, '#lanc-cat', 'Pets');
   await p.click('dialog >> text=Salvar');
   confere((await p.textContent('.mov:has-text("Ração") .mov-ic')).includes('🐶'), 'lançamento usa a categoria nova, com o ícone');
-  await p.click('.nav >> text=Finanças'); await p.click('text=🏷️ Categorias');
+  await menuFin(p, 'categorias');
   await p.click('.cat-card:has-text("Pets")');
   await p.fill('dialog [name=nome]', 'Bichos');
   await p.fill('dialog [name=emojiProprio]', '🦜');
@@ -140,7 +151,7 @@ async function modoLocal(navegador, url, erros) {
     localStorage.setItem('apg-dados-v1', JSON.stringify(d));
   });
   await p.reload();
-  await p.click('.nav >> text=Finanças'); await p.click('text=🏷️ Categorias');
+  await menuFin(p, 'categorias');
   await p.click('.cat-card.solta:has-text("fat")');
   await escolher(p, '#mover-para', 'Cartão de crédito');
   await p.click('dialog [data-a=moverLancs]');
@@ -149,7 +160,7 @@ async function modoLocal(navegador, url, erros) {
     'mover em massa leva todos os lançamentos para a outra categoria');
   await p.click('.nav >> text=Início');
 
-  await p.click('text=+ Novo plano');
+  await p.click('.nav >> text=Planos'); await p.click('[data-a=novoPlano]:not([data-v])');
   await p.selectOption('[name=tipo]', 'casamento');
   await p.fill('[name=nome]', 'Nosso casamento'); await p.fill('[name=meta]', '60000');
   await p.click('dialog >> text=Salvar');
@@ -208,7 +219,7 @@ async function importacaoExtrato(navegador, url, erros) {
   const salvos = () => p.evaluate(() => (JSON.parse(localStorage.getItem('apg-dados-v1')) || { lancamentos: [] }).lancamentos);
   // Escolhe o arquivo e responde "de onde é este extrato" (banco + conta/cartão).
   const importar = async (nome, conteudo, banco, meio = 'debito', titular = 'Gustavo') => {
-    await p.click('.nav >> text=Extratos');
+    await abrirMais(p, 'extratos');
     const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('[data-a=importarExtrato]')]);
     await fc.setFiles({ name: nome, mimeType: 'text/plain', buffer: Buffer.from(conteudo, 'latin1') });
     await p.waitForSelector('dialog [name=banco]');
@@ -242,7 +253,7 @@ async function importacaoExtrato(navegador, url, erros) {
   confere((await salvos()).length === 1 && await p.isVisible('text=Extrato'), 'sair da triagem mantém só o que foi confirmado');
   confere(await p.isVisible('text=Triagem em andamento'), 'sair com pendentes deixa a triagem pausada');
   await p.reload();
-  confere(await p.isVisible('text=Triagem em andamento'), 'triagem pausada continua lá depois de fechar e abrir o app');
+  confere(await p.isVisible('.comp >> text=Triagem:'), 'triagem pausada continua lá depois de fechar e abrir o app (nos compromissos do Início)');
   await p.click('[data-a=retomarTriagem]');
   confere(await p.locator('.tri').count() === 1 && await cartao('CONDOMINIO').count() === 1, 'continuar triagem volta com os pendentes');
   await p.click('[data-a=sairTriagem]');
@@ -285,7 +296,7 @@ async function importacaoExtrato(navegador, url, erros) {
   await cartao('COMPRA D').locator('[data-a=triConfirmar]').click();
   await cartao('COMPRA E').locator('[data-a=triConfirmar]').click();
   await p.click('text=Concluir');
-  await p.click('.nav >> text=Extratos');
+  await abrirMais(p, 'extratos');
   confere(await p.isVisible('text=depois.csv') && await p.isVisible('text=Histórico de extratos'), 'aba Extratos mostra o histórico');
   await p.locator('.lote', { hasText: 'depois.csv' }).locator('.lote-cab').click();
   confere(await p.locator('.lote.aberto .mov', { hasText: 'Compra d' }).count() === 1, 'abrir um extrato do histórico mostra os lançamentos dele');
@@ -334,13 +345,13 @@ Os dados acima tem como base 10/05/2026 às 23:10 e estão sujeitos a alteraçõ
   confere((await p.textContent('.selo')).includes('Bradesco'), 'Bradesco é reconhecido pelo formato do arquivo');
   confere((await p.textContent('.tri:has-text("PACOTE")')).includes('Tarifa') && await cartao('PACOTE').locator('[data-f=categoria]').inputValue() === 'Tarifas bancárias', 'tipo de operação aparece e puxa a categoria');
   await p.click('[data-a=triAuto]'); await p.click('dialog >> text=Fazer triagem automática');
-  await p.click('.nav >> text=Finanças'); await p.click('text=🏦 Conta corrente');
+  await menuFin(p, 'contas');
   await p.click('.cc-contas >> text=Bradesco');
   await p.click('[data-a=contaTudo]');
   confere((await p.textContent('.hero .saldo-val')).replace(/\s/g, ' ').includes('1.081,35') && await p.isVisible('text=Conferido com o banco'), 'conta corrente segue o saldo informado pelo banco');
   confere(await p.locator('.cc-saldo:has-text("✓")').count() === 2, 'cada movimento mostra ✓ quando bate com o saldo do banco');
   await p.click('[data-a=contaTudo]');
-  await p.click('.nav >> text=Extratos');
+  await abrirMais(p, 'extratos');
   await importar('inter.ofx', `<OFX><BANKACCTFROM><BANKID>077</BANKID><BRANCHID>0001-9</BRANCHID><ACCTID>999</ACCTID></BANKACCTFROM><BANKTRANLIST>
 <STMTTRN><TRNTYPE>PAYMENT</TRNTYPE><DTPOSTED>20260509</DTPOSTED><TRNAMT>-18.00</TRNAMT><FITID>C1</FITID>
 <MEMO>Compra no debito: "No estabelecimento Heitorcezar"</MEMO><NAME>Heitorcezar           Rio Do Sul   Bra</NAME></STMTTRN></BANKTRANLIST>
@@ -395,7 +406,7 @@ async function triagemEntreAparelhos(navegador, url, erros) {
 
   // Aparelho 1 (ex.: computador): importa, edita e confirma 1, deixa o resto pendente.
   let { ctx, p } = await aparelho(() => { window.__email = 'ok@gmail.com'; });
-  await p.click('.nav >> text=Extratos');
+  await abrirMais(p, 'extratos');
   const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('[data-a=importarExtrato]')]);
   await fc.setFiles({ name: 'extrato.ofx', mimeType: 'text/plain', buffer: Buffer.from(OFX_TESTE, 'latin1') });
   await p.fill('dialog [name=banco]', 'Inter');
@@ -412,7 +423,7 @@ async function triagemEntreAparelhos(navegador, url, erros) {
 
   // Aparelho 2 (ex.: celular): outro navegador, mesma conta.
   ({ ctx, p } = await aparelho(`window.__email = 'ok@gmail.com'; window.__seed = JSON.parse(${JSON.stringify(nuvem)});`));
-  confere(await p.isVisible('text=Triagem em andamento'), 'outro aparelho mostra a triagem em andamento');
+  confere(await p.isVisible('.comp >> text=Triagem:'), 'outro aparelho mostra a triagem em andamento');
   await p.click('[data-a=retomarTriagem]');
   confere(await p.locator('.tri').count() === 2 && await cartao(p, 'CONDOMINIO').locator('[data-f=desc]').inputValue() === 'Condomínio de março',
     'outro aparelho continua de onde parou (pendentes e edições)');
@@ -426,7 +437,7 @@ async function triagemEntreAparelhos(navegador, url, erros) {
 
   // Regras do Firebase ainda sem a triagem: continua funcionando no aparelho e avisa.
   ({ ctx, p } = await aparelho(() => { window.__email = 'ok@gmail.com'; window.__semRegraTriagem = true; }));
-  await p.click('.nav >> text=Extratos');
+  await abrirMais(p, 'extratos');
   confere(await p.isVisible('text=falta atualizar as regras do Firebase'), 'sem a regra nova, avisa que a triagem fica só no aparelho');
   await ctx.close();
 
@@ -515,7 +526,7 @@ async function cidadesPlanilha(navegador, url, erros) {
   await p.waitForSelector('.cid-faixa.erro');
   confere((await p.textContent('.cid-faixa.erro')).includes('Não está sincronizando') && (await p.textContent('.cid-faixa.erro')).includes('1 alteração'), 'sem planilha: avisa que não está sincronizando e guarda a alteração');
   await p.click('.nav >> text=Início');
-  confere(await p.isVisible('text=Cidades visitadas não estão sincronizando'), 'o aviso aparece também na tela inicial');
+  confere(await p.isVisible('.comp >> text=Cidades não estão sincronizando'), 'o aviso aparece também na tela inicial');
 
   // Voltou: envia o que estava guardado.
   fora = false;
@@ -551,7 +562,7 @@ async function revisaoEContas(navegador, url, erros) {
   const salvos = () => p.evaluate(() => JSON.parse(localStorage.getItem('apg-dados-v1')).lancamentos);
 
   await p.click('.nav >> text=Finanças');
-  await p.click('text=🔎 Revisar categoria');
+  await menuFin(p, 'revisao');
   await p.fill('form[data-f=revisaoInicio] [name=de]', '2026-01-01');
   await p.fill('form[data-f=revisaoInicio] [name=ate]', '2026-12-31');
   await p.locator('#rev-cat').locator('xpath=..').locator('.seletor-btn').click();
@@ -588,7 +599,7 @@ async function revisaoEContas(navegador, url, erros) {
 
   // Conta corrente: saldo depois de cada movimento.
   await p.click('.nav >> text=Finanças');
-  await p.click('text=🏦 Conta corrente');
+  await menuFin(p, 'contas');
   await p.click('[data-a=contaTudo]');
   confere((await p.textContent('.hero .saldo-val')).replace(/\s/g, ' ').includes('2.825,00'), 'conta corrente: saldo atual = entradas − saídas da conta');
   confere(await p.locator('.cc-saldo').count() === 6, 'mostra cada movimentação com o saldo depois dela');
@@ -611,7 +622,7 @@ async function lancamentosFuturos(navegador, url, erros) {
   const datas = await p.evaluate(() => ({ hoje: hoje(), doisMesesAtras: somaDias(hoje(), -61), daqui10: somaDias(hoje(), 10), daqui4meses: somaDias(hoje(), 120) }));
 
   await p.click('.nav >> text=Finanças');
-  await p.click('text=📅 Lançamentos futuros');
+  await menuFin(p, 'agenda');
   // Recorrente: todo mês, começando há ~2 meses, até daqui a 4 meses.
   await p.click('[data-a=agNovo]');
   await p.fill('dialog [name=desc]', 'Aluguel');
@@ -655,13 +666,13 @@ async function lancamentosFuturos(navegador, url, erros) {
     });
     await p.reload();
     await p.click('.nav >> text=Início');
-    await p.locator('.ag-aviso [data-a=agConfirmar]').first().click();
+    await p.locator('.comp[data-a=agConfirmar]').first().click();
     confere(await p.isVisible('dialog >> text=Já existe um lançamento parecido'), 'avisa quando o pagamento já veio pelo extrato');
     await p.click('dialog >> text=✓ Confirmar');
     d = await dados();
     confere(d.lancamentos.length === 2, 'marcar como pago não duplica o lançamento');
   }
-  confere(!(await p.isVisible('.ag-aviso')), 'sem nada vencido, o aviso some');
+  confere(await p.locator('.comp[data-a=agConfirmar]').count() === 0, 'sem nada vencido, o aviso some');
   await ctx.close();
 }
 
@@ -688,7 +699,7 @@ async function modoNuvem(navegador, url, erros) {
   await p.waitForSelector('text=Olá, Maria');
   confere(true, 'e-mail autorizado entra');
 
-  await p.click('.atalho >> text=Despesa');
+  await p.click('.ini-rapidas [data-v=despesa]');
   await p.fill('[name=valor]', '120'); await p.fill('[name=desc]', 'Mercado');
   await p.click('dialog >> text=Salvar');
   await p.waitForFunction(() => window.__store.lancamentos.size === 1);
@@ -699,7 +710,7 @@ async function modoNuvem(navegador, url, erros) {
   await p.waitForFunction(() => window.__store.lancamentos.size === 0);
   confere(true, 'lançamento apagado some da nuvem');
 
-  await p.click('.nav >> text=Configurações');
+  await abrirMais(p, 'dados');
   await p.click('text=Sair');
   await p.waitForSelector('text=Entrar com Google');
   confere(true, 'sair volta para a tela de entrada');
@@ -738,7 +749,7 @@ async function calendarioTarefas(navegador, url, erros) {
     await p.click('#modal button.pri');
   };
   await novaPessoa('Maria');
-  await p.click('.nav >> text=Configurações');
+  await abrirMais(p, 'dados');
   confere(await p.isVisible('h1:has-text("Configurações")') && await p.isVisible('text=Pessoas e Telegram'), 'pessoas e Telegram ficam em Configurações');
   await novaPessoa('João', 'joao@teste.com');
   await p.waitForFunction(() => window.__store.pessoas.size === 2);
@@ -775,7 +786,8 @@ async function calendarioTarefas(navegador, url, erros) {
   // Tarefa criada pelo João para a Maria: aparece "para você ver" até ela tocar em "Vi".
   await p.evaluate(m => { db.tarefas.push({ id: 'tf-joao', titulo: 'Provar o terno', data: hoje(), hora: '', para: [m], vistos: {}, feito: false, criadoPor: 'x' }); salvar(); render(); }, ids['Maria']);
   await p.click('.nav >> text=Início');
-  confere(await p.isVisible('.cal-aviso >> text=Provar o terno'), 'tarefa não vista aparece no Início');
+  confere(await p.isVisible('.comp >> text=Provar o terno'), 'tarefa não vista aparece nos compromissos do Início');
+  await p.click('.comp:has-text("Provar o terno")');
   await p.click('.cal-aviso [data-a=calVi]');
   await p.waitForFunction(m => Object.keys(window.__store.tarefas.get('tf-joao').vistos).includes(m), ids['Maria']);
   for (let i = 0; i < 40 && !pedidos.some(x => x.acao === 'tarefas' && x.tarefas.some(t => t.id === 'tf-joao' && t.vistos.length)); i++) await p.waitForTimeout(100);
@@ -810,7 +822,7 @@ async function calendarioTarefas(navegador, url, erros) {
   for (let i = 0; i < 40 && !pedidos.filter(x => x.acao === 'tarefas').pop().tarefas.some(t => t.soLembrete && t.mais.length); i++) await p.waitForTimeout(100);
   confere(pedidos.filter(x => x.acao === 'tarefas').pop().tarefas.some(t => t.repete === 'diaria' && t.feitos.length === 1), 'rotinas vão para a ponte com a repetição e o que já foi feito');
 
-  await p.click('.nav >> text=Configurações');
+  await abrirMais(p, 'dados');
   await p.locator('[data-a=calTeste]').first().click();
   for (let i = 0; i < 30 && !alertas.some(a => a.includes('teste enviada')); i++) await p.waitForTimeout(100);
   confere(pedidos.some(x => x.acao === 'teste') && alertas.some(a => a.includes('teste enviada')), 'botão "Enviar teste" chama a ponte');
@@ -842,7 +854,7 @@ async function modelosCategoria(navegador, url, erros) {
     localStorage.setItem('apg-dados-v1', JSON.stringify(d));
   });
   await p.reload();
-  await p.click('.nav >> text=Configurações');
+  await abrirMais(p, 'dados');
   confere(await p.isVisible('text=Modelos de categoria') && await p.isVisible('text=80 lançamentos com categoria'), 'Configurações mostra o cartão de modelos');
   await p.click('[data-a=mlAvaliar]');
   await p.waitForSelector('.ml-tabela', { timeout: 60000 });
@@ -947,7 +959,9 @@ async function preencherComIA(navegador, url, erros) {
     if (pedido.acao === 'tarefas') corpo = { ok: true, enviados: 0, falhas: [] };
     if (pedido.acao === 'ia') {
       let resp;
-      if (/sem chave/.test(pedido.texto)) corpo = { ok: false, erro: 'Falta colar a chave do Gemini em GEMINI_KEY no Apps Script.' };
+      if (/VOCÊ É O ASSISTENTE/.test(pedido.instrucao)) resp = /Mensagem agora: quanto/.test(pedido.texto) ? { resposta: 'Você gastou R$ 15,00 em Transporte.', lancamentos: [], tarefas: [] }
+        : { resposta: 'Anotei, confere:', lancamentos: [{ tipo: 'despesa', valor: 30, desc: 'Cinema', categoria: 'Lazer', data: '2026-11-29' }], tarefas: [] };
+      else if (/sem chave/.test(pedido.texto)) corpo = { ok: false, erro: 'Falta colar a chave do Gemini em GEMINI_KEY no Apps Script.' };
       else if (/ORÇAMENTO DE FORNECEDOR/.test(pedido.instrucao)) resp = { fornecedor: { nome: 'Racun', contato: '@racun', valores: { video: 4900, 'Pré-wedding': null, Inventado: 99 }, dados: { 'serviço': 'Filme 5–8 min + íntegra' }, obs: 'Drone incluso' } };
       else if (/dentista/.test(pedido.texto)) resp = { tarefas: [{ titulo: 'Dentista', data: '2026-12-04', hora: '14:00', horaFim: '', repete: 'nao', para: ['João'], obs: '' }], lancamentos: [] };
       else resp = { lancamentos: [{ tipo: 'despesa', valor: 45.9, desc: 'Mercado Bom Preço', categoria: 'mercado', data: '2026-11-29' }, { tipo: 'despesa', valor: '20,00', desc: 'Uber', categoria: 'Categoria que não existe', data: 'ontem' }], tarefas: [] };
@@ -965,8 +979,25 @@ async function preencherComIA(navegador, url, erros) {
   await p.evaluate(() => { db.pessoas.push({ id: 'pe-maria', nome: 'Maria', email: 'ok@gmail.com' }, { id: 'pe-joao', nome: 'João', email: '' });
     db.lancamentos.push({ id: 'l-uber', tipo: 'despesa', desc: 'Uber', categoria: 'Transporte', valor: 15, data: '2026-10-01' }); salvar(); render(); });
 
+  // Chat do Início: pergunta (com o resumo dos números) e registro com "Salvar".
+  await p.fill('#chat-form input[name=texto]', 'quanto gastei este mês?');
+  await p.click('.chat-enviar');
+  await p.waitForSelector('.chat-msg.ia >> text=R$ 15,00');
+  const pc = pedidos.filter(x => x.acao === 'ia').pop();
+  confere(pc.instrucao.includes('DADOS DO APP') && pc.instrucao.includes('Uber') && pc.texto.includes('quanto gastei'), 'o chat responde com base num resumo dos números do app');
+  await p.fill('#chat-form input[name=texto]', 'gastei 30 no cinema ontem');
+  await p.click('.chat-enviar');
+  await p.waitForSelector('.chat-prop >> text=Cinema');
+  confere(pedidos.filter(x => x.acao === 'ia').pop().texto.includes('Conversa até agora'), 'o chat manda a conversa anterior como contexto');
+  const antesChat = await p.evaluate(() => db.lancamentos.length);
+  await p.click('.chat-prop [data-a=chatSalvar]');
+  await p.waitForFunction(n => db.lancamentos.length === n + 1 && db.lancamentos.some(l => l.desc === 'Cinema' && l.valor === 30 && l.categoria === 'Lazer'), antesChat);
+  await p.waitForSelector('.chat-prop >> text=Salvo');
+  confere(true, '"Salvar" no chat cria o lançamento');
+  await p.evaluate(() => { Chat.msgs = []; gravarChat(); render(); });
+
   // Início: dois gastos numa frase → duas janelas para conferir.
-  await p.click('.ia-faixa');
+  await p.evaluate(() => modalIA('auto'));
   await p.fill('#ia-form [name=texto]', 'gastei 45,90 no mercado ontem e 20 de uber');
   await p.click('#ia-form button.pri');
   await p.waitForSelector('#modal h2:has-text("1 de 2")');
@@ -985,7 +1016,7 @@ async function preencherComIA(navegador, url, erros) {
   confere(await p.evaluate(() => !db.lancamentos.some(l => '_ia' in l)), 'salvar cada janela cria o lançamento (sem guardar dados internos da IA)');
 
   // Erro da ponte aparece na janela, que continua aberta.
-  await p.click('.ia-faixa');
+  await p.evaluate(() => modalIA('auto'));
   await p.fill('#ia-form [name=texto]', 'sem chave');
   await p.click('#ia-form button.pri');
   await p.waitForSelector('.ia-status.erro:has-text("GEMINI_KEY")');
@@ -994,7 +1025,7 @@ async function preencherComIA(navegador, url, erros) {
 
   // Agenda: tarefa para uma pessoa pelo nome.
   await p.click('.nav >> text=Agenda');
-  await p.click('[data-a=iaAbrir][data-v=tarefa]');
+  await p.evaluate(() => modalIA('tarefa'));
   await p.fill('#ia-form [name=texto]', 'dentista sexta às 14h para o João');
   await p.click('#ia-form button.pri');
   await p.waitForSelector('#cal-form');
@@ -1050,7 +1081,7 @@ async function buscarDoBanco(navegador, url, erros) {
   await p.goto(url);
   await p.click('text=Entrar com Google');
   await p.waitForSelector('text=Olá, Maria');
-  await p.click('.nav >> text=Extratos');
+  await abrirMais(p, 'extratos');
   await p.click('.topo [data-a=pluggyBuscar]');
   await p.waitForSelector('#pluggy-form');
   confere(await p.locator('#pluggy-form input[name=conta]').count() === 2 && await p.isVisible('#pluggy-form >> text=MeuPluggy'), 'lista as contas da Pluggy e quando a conexão foi atualizada');
@@ -1070,7 +1101,7 @@ async function buscarDoBanco(navegador, url, erros) {
   confere(alertas.some(a => a.includes('pendente')), 'avisa que as pendentes ficaram de fora');
   // Buscar de novo: o que já foi lançado aparece como duplicado.
   await p.evaluate(() => { db.lancamentos.push({ id: 'l-pix', tipo: 'despesa', desc: 'Pix: Joao', categoria: 'Outros', valor: 50, data: '2026-11-28', origem: 'pluggy:tx1' }); salvar(); });
-  await p.click('.nav >> text=Extratos');
+  await abrirMais(p, 'extratos');
   await p.click('.topo [data-a=pluggyBuscar]');
   await p.waitForSelector('#pluggy-form');
   confere(await p.isVisible('#pluggy-form >> text=buscado até') && await p.inputValue('#pluggy-form [name=de]') === await p.evaluate(() => somaDias(hoje(), -5)),
@@ -1118,6 +1149,9 @@ async function bancosECartoes(navegador, url, erros) {
   await p.addInitScript(() => { window.__email = 'ok@gmail.com'; });
   await p.goto(url);
   await p.click('text=Entrar com Google');
+  await p.waitForSelector('.comp >> text=3 transações novas');
+  confere(await p.isVisible('.comp >> text=Fatura GOLD'), 'Início lista a fatura que vence logo e as transações novas nos compromissos');
+  await p.click('.nav >> text=Finanças');
   await p.waitForSelector('.pl-bancos');
   const card = (await p.textContent('.pl-bancos')).replace(/\s/g, ' ');
   confere(card.includes('BANCO INTER') && card.includes('904,53') && card.includes('Casamento') && card.includes('Investimentos') && card.includes('1.404,53'),
@@ -1165,7 +1199,7 @@ async function bancosECartoes(navegador, url, erros) {
   // Contas que se repetem (Lançamentos futuros).
   await p.evaluate(() => { [0, 1, 2, 3].forEach(k => db.lancamentos.push({ id: 'nf' + k, tipo: 'despesa', desc: 'Netflix', categoria: 'Assinaturas', valor: 55.9,
     data: mesDesloc(mesAtual(), -k) + '-05' })); salvar(); });
-  await p.click('.nav >> text=Finanças'); await p.click('[data-a=aba][data-v=agenda]');
+  await menuFin(p, 'agenda');
   await p.waitForSelector('.ag-sug >> text=Netflix');
   await p.click('.ag-sug [data-a=agSugerir]');
   confere(await p.inputValue('#ag-form [name=desc]') === 'Netflix' && await p.inputValue('#ag-form [name=valor]') === '55.9' && await p.isChecked('#ag-form input[name=repete][value=mensal]'),

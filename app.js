@@ -265,15 +265,17 @@ function render() {
   document.body.dataset.aba = ui.aba;
   if (App.modo === 'carregando') { $('#app').innerHTML = `<div class="carregando">${panda()}Carregando seus dados…</div>`; return; }
   if (App.modo === 'login') { $('#app').innerHTML = vLogin(); return; }
-  const abaMenu = ['categorias', 'revisao', 'contas', 'agenda'].includes(ui.aba) ? 'financas' : ['cidades', 'cotacoes'].includes(ui.aba) ? 'planos' : ui.aba;
+  const abaMenu = ['categorias', 'revisao', 'contas', 'agenda'].includes(ui.aba) ? 'financas' : ['cidades', 'cotacoes'].includes(ui.aba) ? 'planos'
+    : ['extratos', 'dados'].includes(ui.aba) ? 'mais' : ui.aba;
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('ativo', b.dataset.v === abaMenu));
-  const views = { inicio: vInicio, financas: vFinancas, extratos: vExtratos, planos: vPlanos, dados: vDados, categorias: vCategorias, cidades: vCidades, revisao: vRevisao, contas: vContas, agenda: vAgenda, calendario: vCalendario, cotacoes: vCotacoes };
+  const views = { mais: vMais, inicio: vInicio, financas: vFinancas, extratos: vExtratos, planos: vPlanos, dados: vDados, categorias: vCategorias, cidades: vCidades, revisao: vRevisao, contas: vContas, agenda: vAgenda, calendario: vCalendario, cotacoes: vCotacoes };
   const tela = ui.aba + '|' + (ui.aba === 'planos' ? ui.plano || '' : ui.aba === 'extratos' && ui.naTriagem ? 'triagem' : ui.aba === 'extratos' ? ui.lote || '' : '');
   const trocou = tela !== render.tela; render.tela = tela;
   const app = $('#app');
   app.classList.remove('entrando');
   app.innerHTML = views[ui.aba]();
   if (trocou) { void app.offsetWidth; app.classList.add('entrando'); window.scrollTo(0, 0); }
+  const conversa = $('#chat-msgs'); if (conversa) conversa.scrollTop = conversa.scrollHeight;
   Panda.atualizar();
   if (ui.aba === 'cidades') { filtrarCidades(); montarMapaCidades(); aoMostrarCidades(); }
   if (ui.aba === 'categorias') filtrarCategorias();
@@ -337,20 +339,13 @@ function avisoTriagem() {
   </div>`;
 }
 
+// Início: só o essencial — saldo do mês, o que precisa de atenção e o chat.
 function vInicio() {
   const l = lancMes(mesAtual()).filter(contaNoSaldo);
   const rec = soma(l.filter(x => x.tipo === 'receita'), x => x.valor);
   const des = soma(l.filter(x => x.tipo === 'despesa'), x => x.valor);
-  const totalGuardado = soma(db.planos, guardado);
-  const ultimos = db.lancamentos.slice().sort((a, b) => b.data.localeCompare(a.data)).slice(0, 5);
-  const pendentes = db.planos.flatMap(p => p.tarefas.filter(t => !t.feito).map(t => ({ ...t, plano: p }))).slice(0, 6);
-  const atalho = (acao, valor, icone, rotulo) => `<button class="atalho" data-a="${acao}" ${valor ? `data-v="${valor}"` : ''}><span class="at-ic">${icone}</span><span>${rotulo}</span></button>`;
   return `
-    ${avisoTriagem()}
-    ${avisoCidadesGlobal()}
-    ${avisoAgenda()}
-    ${avisoTarefas()}
-    <div class="hero">
+    <div class="hero ini-hero">
       <div class="hero-txt">
         <p class="ola">Olá, ${esc(App.usuario?.nome?.split(' ')[0] || 'Gustavo')}</p>
         <div class="rot">Saldo de ${NOMES_MES[+mesAtual().slice(5) - 1]} ${botaoOlho()}</div>
@@ -358,43 +353,76 @@ function vInicio() {
         <div class="chips">
           <span class="chip"><i class="seta pos">${IC.receita}</i>Receitas <b>${din(rec)}</b></span>
           <span class="chip"><i class="seta neg">${IC.despesa}</i>Despesas <b>${din(des)}</b></span>
-          <span class="chip"><i class="seta">${IC.alvo}</i>Guardado <b>${din(totalGuardado)}</b></span>
+        </div>
+        <div class="ini-rapidas">
+          <button class="btn mini" data-a="novoLanc" data-v="despesa">${IC.despesa} Despesa</button>
+          <button class="btn mini" data-a="novoLanc" data-v="receita">${IC.receita} Receita</button>
+          <button class="btn mini" data-a="aba" data-v="financas">Ver extrato ${IC.seta}</button>
         </div>
       </div>
       ${Panda.html('no-hero')}
     </div>
-    ${faixaIA()}
-
-    <div class="atalhos">
-      ${atalho('novoLanc', 'receita', IC.receita, 'Receita')}
-      ${atalho('novoLanc', 'despesa', IC.despesa, 'Despesa')}
-      ${atalho('novoPlano', '', IC.alvo, 'Novo plano')}
-      ${atalho('aba', 'financas', IC.extrato, 'Finanças')}
-      ${atalho('aba', 'extratos', IC.importar, 'Extratos')}
-      ${atalho('aba', 'contas', IC.extrato, 'Conta corrente')}
-    </div>
-
-    ${cartaoBancos()}
-
-    <div class="topo secao"><h2>Meus planos</h2><button class="link" data-a="novoPlano">+ Novo plano</button></div>
-    ${db.planos.length ? `<div class="planos carrossel">${db.planos.map(cardPlano).join('')}</div>`
-      : `<div class="card vazio">${panda('preguica')}Nenhum plano ainda. Crie um para sua viagem, casamento, casa ou carro.</div>`}
-
-    <div class="cols-2" style="margin-top:22px">
-      <div class="card">
-        <div class="topo secao"><h2>Últimos lançamentos</h2><button class="link" data-a="aba" data-v="financas">Ver extrato ${IC.seta}</button></div>
-        ${ultimos.length ? `<div class="movs">${ultimos.map(x => itemExtrato(x, { data: true })).join('')}</div>`
-      : '<p class="muted small" style="margin:0">Seus lançamentos mais recentes aparecem aqui.</p>'}
-      </div>
-      <div class="card">
-        <div class="topo secao"><h2>Próximas tarefas</h2><button class="link" data-a="aba" data-v="planos">Ver planos ${IC.seta}</button></div>
-        ${pendentes.length ? pendentes.map(t => `<div class="tarefa"><input type="checkbox" data-c="tarefaFeita" data-p="${t.plano.id}" data-i="${t.id}">
-          <span>${esc(t.texto)}</span><span class="muted small">${TIPOS[t.plano.tipo]?.emoji || ''} ${esc(t.plano.nome)}</span></div>`).join('')
-      : '<p class="muted small" style="margin:0">As tarefas pendentes dos seus planos aparecem aqui.</p>'}
-      </div>
+    <div class="ini-grade ${iaPronta() ? '' : 'so-um'}">
+      ${cartaoCompromissos()}
+      ${cartaoChat()}
     </div>`;
 }
 
+// O que precisa de atenção: triagem, contas vencidas e próximas, fatura, transações novas no banco, tarefas.
+function cartaoCompromissos() {
+  const itens = [];
+  const linha = (ic, titulo, sub, acao, v, cls = '') => `<button class="comp ${cls}" data-a="${acao}" ${v !== undefined ? `data-v="${esc(v)}"` : ''}>
+    <span class="comp-ic">${ic}</span><span class="comp-txt"><strong>${titulo}</strong><small>${sub}</small></span>${IC.seta}</button>`;
+  const t = ui.triagem;
+  if (t && t.itens.some(i => i.estado === 'pendente')) {
+    const pend = t.itens.filter(i => i.estado === 'pendente').length;
+    itens.push(linha('🧾', `Triagem: ${pend} para conferir`, esc(t.arquivo), 'retomarTriagem', undefined, 'alerta'));
+  }
+  if (typeof avisoCidadesGlobal === 'function' && avisoCidadesGlobal()) itens.push(linha('⚠️', 'Cidades não estão sincronizando', 'Alterações guardadas só neste aparelho', 'aba', 'cidades', 'alerta'));
+  vencidos().forEach(o => itens.push(linha('🔔', `${esc(o.a.desc)} · ${din(o.a.valor)}`, `${rotuloVencimento(o.data)} · toque para confirmar`, 'agConfirmar', o.chave, 'alerta')));
+  if (typeof cacheBancos !== 'undefined' && pluggyPronta()) {
+    pedirBancosSeVelho();
+    const novas = Object.values(cacheBancos?.novas || {}).reduce((s, x) => s + (x.n || 0), 0);
+    if (novas) itens.push(linha('🏦', `${novas} transaç${novas === 1 ? 'ão nova' : 'ões novas'} no banco`, 'Buscar e conferir', 'pluggyTodas'));
+    (cacheBancos?.contas || []).filter(c => c.tipo === 'CREDIT').forEach(c => {
+      const f = faturaAtual(c);
+      if (f && f.total && diasEntre(hoje(), f.vencimento) <= 7 && !faturaAgendada(c, f)) itens.push(linha('💳', `Fatura ${esc(nomeContaPl(c))} · ${din(f.total)}`, `vence ${fmtData(f.vencimento)} · toque para agendar`, 'pluggyAgendarFatura', c.id));
+    });
+  }
+  (typeof minhasPendencias === 'function' ? minhasPendencias() : []).forEach(o => itens.push(linha('📅', esc(o.t.titulo), quandoTarefa(o.t, o.data), 'aba', 'calendario')));
+  ocorrencias(somaDias(hoje(), 7)).filter(o => o.estado === 'pendente' && o.data >= hoje()).forEach(o =>
+    itens.push(linha(o.a.tipo === 'receita' ? '💰' : '🗓️', `${esc(o.a.desc)} · ${din(o.a.valor)}`, rotuloVencimento(o.data), 'aba', 'agenda')));
+  const mostrar = itens.slice(0, 6);
+  return `<section class="card comp-card">
+    <div class="topo secao"><h2>Próximos compromissos</h2>${itens.length > 6 ? `<span class="muted small">+${itens.length - 6}</span>` : ''}</div>
+    ${mostrar.length ? mostrar.join('') : `<div class="vazio comp-vazio">${panda('preguica')}Tudo em dia por aqui. 🎉</div>`}
+  </section>`;
+}
+
+// "Mais": tudo o que não está na barra de navegação, num lugar só.
+function vMais() {
+  const item = (aba, ic, titulo, sub) => `<button class="mais-item" data-a="aba" data-v="${aba}"><span class="mais-ic">${ic}</span>
+    <span class="mais-txt"><strong>${titulo}</strong><small>${sub}</small></span>${IC.seta}</button>`;
+  return `
+    <h1>Mais</h1>
+    <p class="sub">Ferramentas e ajustes do app.</p>
+    <div class="mais-grupos">
+      <section class="card mais-lista"><h2>Dinheiro</h2>
+        ${item('extratos', '🧾', 'Extratos', 'Importar do banco, triagem e histórico')}
+        ${item('contas', '🏦', 'Conta corrente', 'Saldo de cada conta, movimento a movimento')}
+        ${item('agenda', '📅', 'Lançamentos futuros', 'Contas a pagar e a receber agendadas')}
+        ${item('revisao', '🔎', 'Revisar categorias', 'Arrumar categorias de um período')}
+        ${item('categorias', '🏷️', 'Categorias', 'Criar, editar e escolher ícones')}
+      </section>
+      <section class="card mais-lista"><h2>Planejamento</h2>
+        ${item('cotacoes', '🧮', 'Cotações', 'Comparar orçamentos de fornecedores')}
+        ${item('cidades', '🗺️', 'Cidades de SC', 'Mapa das cidades visitadas')}
+      </section>
+      <section class="card mais-lista"><h2>App</h2>
+        ${item('dados', '⚙️', 'Configurações', 'Conta, pessoas e Telegram, panda, backup')}
+      </section>
+    </div>`;
+}
 function vFinancas() {
   const l = lancMes(ui.mes).sort((a, b) => b.data.localeCompare(a.data));
   const valem = l.filter(contaNoSaldo), tr = l.filter(ehTransf);
@@ -435,19 +463,22 @@ function vFinancas() {
         </div>
       </div>
     </div>
-    <div class="acoes rolavel" style="margin-bottom:18px">
+    <div class="acoes fin-acoes">
       <button class="btn pri" data-a="novoLanc">+ Lançamento</button>
-      ${botaoIA('lancamento')}
-      ${ui.mes !== mesAtual() ? '<button class="btn" data-a="mesHoje">Voltar para este mês</button>' : ''}
-      <button class="btn" data-a="copiarMes">Copiar fixos do mês anterior</button>
-      <button class="btn" data-a="exportarCSV">Exportar planilha</button>
-      <button class="btn" data-a="importarExtrato">Importar extrato do banco</button>
-      ${botaoPluggy()}
-      <button class="btn" data-a="importarCSV">Importar planilha</button>
-      <button class="btn" data-a="aba" data-v="agenda">📅 Lançamentos futuros</button>
-      <button class="btn" data-a="aba" data-v="contas">🏦 Conta corrente</button>
-      <button class="btn" data-a="aba" data-v="revisao">🔎 Revisar categoria</button>
-      <button class="btn" data-a="aba" data-v="categorias">🏷️ Categorias</button>
+      ${botaoPluggy() || '<button class="btn" data-a="importarExtrato">Importar extrato</button>'}
+      ${ui.mes !== mesAtual() ? '<button class="btn" data-a="mesHoje">Este mês</button>' : ''}
+      <details class="menu-mais"><summary class="btn" aria-label="Mais ações">⋯ Mais</summary>
+        <div class="menu-lista">
+          <button data-a="aba" data-v="agenda">📅 Lançamentos futuros</button>
+          <button data-a="aba" data-v="contas">🏦 Conta corrente</button>
+          <button data-a="aba" data-v="revisao">🔎 Revisar categorias</button>
+          <button data-a="aba" data-v="categorias">🏷️ Categorias</button>
+          <hr>
+          ${botaoPluggy() ? '<button data-a="importarExtrato">🧾 Importar extrato (arquivo)</button>' : ''}
+          <button data-a="copiarMes">📋 Copiar fixos do mês anterior</button>
+          <button data-a="importarCSV">📥 Importar planilha</button>
+          <button data-a="exportarCSV">📤 Exportar planilha</button>
+        </div></details>
     </div>
     <div class="cols-2" style="grid-template-columns:1.7fr 1fr">
       <div class="card">
@@ -459,14 +490,17 @@ function vFinancas() {
           <div class="movs">${d.itens.map(x => itemExtrato(x, { apagar: true })).join('')}</div>`).join('')
       : `<div class="vazio">${panda('preguica')}Nenhum lançamento em ${nomeMes(ui.mes)}.</div>`}
       </div>
+      <div class="col-dir">
+      ${cartaoBancos()}
       <div class="card"><h2>Para onde foi o dinheiro</h2>
         ${cats.length ? `<div class="pilha">${cats.map(([c, v], i) => `<i class="c${i % 8}" style="flex:${v}" title="${esc(c)}"></i>`).join('')}</div>` +
         cats.map(([c, v], i) => `<div class="cat"><span class="ponto c${i % 8}"></span><span>${iconeCat(c, 'despesa')} ${esc(c)}</span>
           <span class="muted small">${(v / des * 100).toFixed(0)}%</span><span class="small">${din(v)}</span></div>`).join('')
       : '<div class="muted small">Sem despesas no mês.</div>'}
       </div>
-    </div>
-    ${cartaoParcelas()}`;
+      ${cartaoParcelas()}
+      </div>
+    </div>`;
 }
 
 /* ---------- triagem de extrato importado ----------
@@ -844,7 +878,8 @@ function vExtratos() {
   const meioRot = m => m === 'credito' ? 'Cartão de crédito' : 'Conta (débito)';
   return `
     <div class="topo">
-      <div><h1>Extratos</h1><p class="sub" style="margin:0">Importe o extrato do banco, revise na triagem e acompanhe o histórico.</p></div>
+      <div><button class="btn mini voltar" data-a="aba" data-v="mais">${IC.voltar} Mais</button>
+        <h1 style="margin-top:10px">Extratos</h1><p class="sub" style="margin:0">Importe o extrato do banco, revise na triagem e acompanhe o histórico.</p></div>
       <div class="acoes">${botaoPluggy()}<button class="btn pri" data-a="importarExtrato">${IC.importar} Importar extrato</button></div>
     </div>
     ${App.modo === 'nuvem' && App.triagemSemNuvem ? `<p class="tri-aviso forte" style="margin:0 0 16px">⚠️ A triagem está salva só neste aparelho:
@@ -888,7 +923,8 @@ function vExtratos() {
 
 function vDados() {
   return `
-    <h1>Configurações</h1>
+    <button class="btn mini voltar" data-a="aba" data-v="mais">${IC.voltar} Mais</button>
+    <h1 style="margin-top:10px">Configurações</h1>
     ${App.modo === 'nuvem'
       ? `<p class="sub">Dados sincronizados na nuvem e compartilhados entre os usuários autorizados.</p>
         <div class="card"><h2>Conta</h2><p style="margin-top:0">Conectado como <strong>${esc(App.usuario?.email)}</strong></p>
@@ -1554,9 +1590,11 @@ ${usados.length === 1 ? 'O lançamento que usa' : `Os ${usados.length} lançamen
   },
 };
 
-Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes, acoesIA, acoesPluggy);
+Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes, acoesIA, acoesPluggy, acoesChat);
 
 document.addEventListener('click', e => {
+  // Fecha o menu "⋯ Mais" ao clicar fora dele.
+  document.querySelectorAll('details.menu-mais[open]').forEach(d => { if (!d.contains(e.target)) d.open = false; });
   const el = e.target.closest('[data-a]'); if (!el) return;
   const fn = acoes[el.dataset.a]; if (!fn) return;
   e.preventDefault();

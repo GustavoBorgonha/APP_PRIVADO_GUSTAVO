@@ -41,8 +41,19 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   (cadastrada ou solta) para outra; os de tipo incompatível com o destino ficam onde estão.
 - Categoria "Transferência entre contas" (`TRANSF`): aparece no extrato, mas fica fora de receitas,
   despesas e saldo (`contaNoSaldo`). Na importação é sugerida quando o nome do usuário aparece no movimento.
-- `app.js` — toda a lógica e as telas (Início, Finanças, Extratos, Planos, Agenda, Configurações).
+- `app.js` — toda a lógica e as telas. Navegação minimalista: **Início · Finanças · Planos · Agenda · Mais**.
+  Início (`vInicio`) só tem o essencial: saldo do mês (com Despesa/Receita/Ver extrato), **Próximos compromissos**
+  (`cartaoCompromissos`: triagem pendente, contas vencidas e dos próximos 7 dias, fatura do cartão, transações novas do
+  banco, tarefas — até 6 linhas que levam à tela certa) e o **chat** (`chat.js`). "Mais" (`vMais`) junta Extratos, Conta
+  corrente, Lançamentos futuros, Revisar categorias, Categorias, Cotações, Cidades e Configurações. Finanças tem só
+  "+ Lançamento", "Buscar/Importar" e o menu "⋯ Mais" (`details.menu-mais`) com o resto; à direita, Bancos e cartões,
+  Para onde foi o dinheiro e Parcelas. Telas abertas pelo "Mais" têm botão "← Mais"; as de Finanças, "← Finanças".
   O estado fica em `db = { lancamentos, planos }`; toda mudança chama `salvar()` e `render()`.
+- `chat.js` — **💬 Chat do Início** (Gemini pela ponte, `acao: 'ia'`): registra e responde perguntas. `instrucaoChat()` = `instrucaoIA('auto')` +
+  formato `{resposta, lancamentos, tarefas}` + `resumoParaIA()` (totais por mês e categoria, onde mais gastou, últimos lançamentos,
+  agendados, planos, bancos, agenda — nunca o extrato inteiro; ≤ 20 mil caracteres). Registros viram propostas com Salvar/Editar/✕
+  (`salvarProposta`; tarefa sem hora abre a janela). Conversa só no aparelho (`apg-chat`, 40 últimas); manda as 6 últimas como contexto.
+  Envio pelo próprio listener (`#chat-form`, sem `data-f`); `desenharChat()` redesenha só a conversa.
 - `extrato.js` — lê extratos do banco (OFX e CSV com Crédito/Débito) e sugere descrição/categoria
   (`Extrato.preparar`). Nunca grava direto: os itens vão para `ui.triagem` e a tela `vTriagem` (em
   `app.js`) exige "Confirmar" em cada um. O lançamento confirmado guarda `origem` (ex.: `ofx:FITID`)
@@ -185,6 +196,20 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
 - `.github/workflows/verificar.yml` — roda sintaxe + teste a cada commit.
 
 ## Regras de trabalho
+
+- **Limites gratuitos (o Gustavo pediu para sempre cuidar disso):** tudo aqui roda em planos grátis. Antes de criar algo que chama
+  serviço externo, pense em quantas chamadas por dia vai gerar e prefira cache/1x por dia. Nunca chamar a IA sem ação do usuário.
+  - **Gemini (AI Studio, grátis):** limite por projeto, por minuto e por dia (números no AI Studio; o Google não publica fixos).
+    Cada mensagem do chat ou "Com IA" = 1 pedido. Manter o resumo enviado pequeno. Sem cobrança ativada → passar do limite só recusa.
+  - **Pluggy (MeuPluggy, uso pessoal):** grátis só para ler os próprios dados; recursos pagos (ex.: listar itens) não existem aqui.
+    Cache de 30 min no app, aviso diário 1x/dia, importação automática 1x/dia por aparelho.
+  - **Apps Script (conta Google comum):** cotas diárias de UrlFetch (~20 mil) e de tempo de gatilhos (~90 min/dia); o relógio
+    roda de 5 em 5 min, então o que ele faz precisa ser leve e o que é diário precisa conferir a hora/data antes.
+  - **Firebase (plano Spark):** ~50 mil leituras e ~20 mil gravações por dia no Firestore. Evitar gravações em laço e
+    `onSnapshot` desnecessários; o app já sincroniza só o que mudou.
+  - **Cloudflare Workers (grátis):** ~100 mil pedidos/dia; o site é só arquivo estático.
+  - Telegram: grátis, mas não mandar mensagens repetidas (os avisos já guardam o que foi enviado).
+  Confira os números atuais nas páginas oficiais quando for planejar algo grande.
 
 - Rode `node tests/smoke.js` antes de cada commit (precisa de `playwright` instalado).
 - Commits em português, direto na `main` (o site atualiza em ~1 minuto).

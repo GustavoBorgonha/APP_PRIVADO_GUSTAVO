@@ -1,0 +1,193 @@
+/* ---------- 💬 Chat do Início (Google Gemini pela ponte, acao "ia") ----------
+   Registra ("gastei 45 no mercado", "dentista sexta 14h") e responde perguntas sobre o dinheiro.
+   Para responder, manda junto um RESUMO dos números (totais por mês/categoria, maiores gastos, próximos compromissos,
+   planos, bancos) — não o extrato inteiro. Registros viram propostas com "Salvar" / "Editar" (abre a janela de sempre,
+   preenchida); nada é gravado sem o toque do usuário. Conversa guardada só neste aparelho ("apg-chat", últimas 40). */
+
+const Chat = { msgs: [], pensando: false, arquivo: null, nomeArquivo: '' };
+try { Chat.msgs = JSON.parse(localStorage.getItem('apg-chat')) || []; } catch (e) { Chat.msgs = []; }
+function gravarChat() {
+  Chat.msgs = Chat.msgs.slice(-40);
+  try { localStorage.setItem('apg-chat', JSON.stringify(Chat.msgs)); } catch (e) { /* sem armazenamento */ }
+}
+
+const SUGESTOES_CHAT = ['Quanto gastei este mês?', 'Gastei 45 no mercado hoje', 'Onde estou gastando mais?', 'Dentista sexta às 14h'];
+
+function cartaoChat() {
+  if (!iaPronta()) return '';
+  const fala = window.SpeechRecognition || window.webkitSpeechRecognition;
+  return `<section class="card chat" aria-label="Conversa com o panda">
+    <div class="chat-topo"><h2>💬 Converse comigo</h2>${Chat.msgs.length ? '<button class="link" data-a="chatLimpar">Limpar</button>' : ''}</div>
+    <div class="chat-msgs" id="chat-msgs">${htmlMsgs()}</div>
+    <form class="chat-form" id="chat-form" autocomplete="off">
+      ${fala ? '<button type="button" class="chat-ic" data-chat="falar" title="Falar" aria-label="Falar">🎤</button>' : ''}
+      <button type="button" class="chat-ic" data-chat="arquivo" title="Foto ou PDF" aria-label="Anexar foto ou PDF">📎</button>
+      <input type="file" accept="image/*,application/pdf" hidden>
+      <input name="texto" placeholder="${Chat.nomeArquivo ? '📎 ' + esc(Chat.nomeArquivo) : 'Escreva ou pergunte…'}" enterkeyhint="send" aria-label="Mensagem">
+      <button class="chat-enviar" aria-label="Enviar" ${Chat.pensando ? 'disabled' : ''}>➤</button>
+    </form>
+    <p class="chat-nota">Respostas pela IA do Google (Gemini), com um resumo dos seus números. Confira antes de salvar.</p>
+  </section>`;
+}
+
+function htmlMsgs() {
+  if (!Chat.msgs.length) return `<div class="chat-msg ia"><span>🐼 Oi! Me conta o que gastou ou recebeu, marca um compromisso ou pergunta sobre o seu dinheiro.</span></div>
+    <div class="chat-sugs">${SUGESTOES_CHAT.map(s => `<button type="button" class="chip-btn" data-a="chatSugestao" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
+  return Chat.msgs.map((m, k) => `<div class="chat-msg ${m.de === 'eu' ? 'eu' : 'ia'} ${m.erro ? 'erro' : ''}">
+      <span>${m.de === 'eu' ? '' : '🐼 '}${esc(m.texto).replace(/\n/g, '<br>')}${m.anexo ? `<small>📎 ${esc(m.anexo)}</small>` : ''}</span>
+      ${(m.propostas || []).map((p, j) => htmlProposta(p, k, j)).join('')}
+    </div>`).join('') + (Chat.pensando ? '<div class="chat-msg ia"><span class="chat-pensando">🐼 <i></i><i></i><i></i></span></div>' : '');
+}
+function htmlProposta(p, k, j) {
+  const d = p.dados, ref = `${k}|${j}`;
+  const corpo = p.tipo === 'lancamento'
+    ? `<span><b>${d.tipo === 'receita' ? '+' : '−'} ${brl(+d.valor || 0)}</b> · ${esc(d.desc || 'Sem descrição')}</span><small>${esc(d.categoria)} · ${fmtData(d.data)}</small>`
+    : `<b>📅 ${esc(d.titulo)}</b><small>${fmtData(d.data)}${d.hora ? ' · ' + d.hora : ' · sem hora'}${d.repete && d.repete !== 'nao' ? ' · 🔁' : ''}</small>`;
+  const estado = p.estado === 'salva' ? '<span class="chat-ok">✓ Salvo</span>' : p.estado === 'descartada' ? '<span class="muted small">Descartado</span>'
+    : `<span class="chat-prop-acoes"><button class="btn mini pri" data-a="chatSalvar" data-v="${ref}">Salvar</button><button class="btn mini" data-a="chatEditar" data-v="${ref}">Editar</button><button class="x" data-a="chatDescartar" data-v="${ref}" aria-label="Descartar">✕</button></span>`;
+  return `<div class="chat-prop ${p.estado || ''}"><span class="chat-prop-txt">${corpo}</span>${estado}</div>`;
+}
+// Atualiza só a conversa (sem redesenhar a tela inteira: não perde o que está sendo digitado).
+function desenharChat() {
+  const caixa = $('#chat-msgs'); if (!caixa) return;
+  caixa.innerHTML = htmlMsgs();
+  caixa.scrollTop = caixa.scrollHeight;
+  const bt = $('#chat-form .chat-enviar'); if (bt) bt.disabled = Chat.pensando;
+  const lim = $('.chat-topo .link'); if (!lim && Chat.msgs.length) $('.chat-topo')?.insertAdjacentHTML('beforeend', '<button class="link" data-a="chatLimpar">Limpar</button>');
+}
+
+/* ---------- resumo dos números (vai junto da pergunta) ---------- */
+function resumoParaIA() {
+  const n = v => (Math.round(v * 100) / 100).toFixed(2);
+  const linhas = [];
+  const valem = db.lancamentos.filter(contaNoSaldo);
+  const meses = [...Array(6)].map((_, k) => mesDesloc(mesAtual(), -k)).reverse();
+  linhas.push('Meses (receitas / despesas / saldo): ' + meses.map(m => {
+    const l = valem.filter(x => x.data.startsWith(m)), r = soma(l.filter(x => x.tipo === 'receita'), x => x.valor), d = soma(l.filter(x => x.tipo === 'despesa'), x => x.valor);
+    return `${m}: ${n(r)} / ${n(d)} / ${n(r - d)}`;
+  }).join('; '));
+  [mesAtual(), mesDesloc(mesAtual(), -1), mesDesloc(mesAtual(), -2)].forEach(m => {
+    ['despesa', 'receita'].forEach(tipo => {
+      const por = {};
+      valem.filter(x => x.tipo === tipo && x.data.startsWith(m)).forEach(x => { const c = por[x.categoria] = por[x.categoria] || [0, 0]; c[0] += x.valor; c[1]++; });
+      const lista = Object.entries(por).sort((a, b) => b[1][0] - a[1][0]);
+      if (lista.length) linhas.push(`${tipo === 'despesa' ? 'Despesas' : 'Receitas'} por categoria em ${m}: ` + lista.map(([c, [v, q]]) => `${c} ${n(v)} (${q})`).join(', '));
+    });
+  });
+  // Maiores gastos por estabelecimento nos últimos 3 meses.
+  const desde = mesDesloc(mesAtual(), -2) + '-01', lojas = new Map();
+  valem.filter(x => x.tipo === 'despesa' && x.data >= desde).forEach(x => {
+    const k = chaveMov(x.desc) || x.desc, g = lojas.get(k) || { nome: x.desc, v: 0, q: 0, cat: x.categoria };
+    g.v += x.valor; g.q++; lojas.set(k, g);
+  });
+  const top = [...lojas.values()].sort((a, b) => b.v - a.v).slice(0, 40);
+  if (top.length) linhas.push('Onde mais gastou (desde ' + desde + '): ' + top.map(g => `${g.nome} ${n(g.v)} (${g.q}x, ${g.cat})`).join('; '));
+  const ult = db.lancamentos.slice().sort((a, b) => b.data.localeCompare(a.data)).slice(0, 15);
+  if (ult.length) linhas.push('Últimos lançamentos: ' + ult.map(x => `${x.data} ${x.tipo === 'receita' ? '+' : '-'}${n(x.valor)} ${x.desc} [${x.categoria}]`).join('; '));
+  const prox = ocorrencias(somaDias(hoje(), 30)).filter(o => o.estado === 'pendente');
+  if (prox.length) linhas.push('Contas agendadas (até 30 dias, ainda não confirmadas): ' + prox.slice(0, 20).map(o => `${o.data} ${o.a.desc} ${o.a.tipo === 'receita' ? '+' : '-'}${n(o.a.valor)}`).join('; '));
+  if (db.planos.length) linhas.push('Planos (guardado / meta): ' + db.planos.map(p => `${p.nome}: ${n(guardado(p))} / ${n(metaDe(p))}${p.dataAlvo ? ' até ' + p.dataAlvo : ''}`).join('; '));
+  if (typeof cacheBancos !== 'undefined' && cacheBancos && cacheBancos.contas?.length) {
+    linhas.push('Bancos agora: ' + cacheBancos.contas.map(c => c.tipo === 'CREDIT'
+      ? `cartão ${c.nome}: usado ${n(c.saldo || 0)}${c.credito?.limite ? ` de ${n(c.credito.limite)}` : ''}`
+      : `${c.nome}: saldo ${n(c.saldo || 0)}`).join('; '));
+  }
+  const tarefas = ocorrenciasCal(hoje(), somaDias(hoje(), 7)).filter(o => !feitoNo(o.t, o.data)).slice(0, 15);
+  if (tarefas.length) linhas.push('Agenda (7 dias): ' + tarefas.map(o => `${o.data} ${o.t.hora || ''} ${o.t.titulo}`).join('; '));
+  return linhas.join('\n');
+}
+
+function instrucaoChat() {
+  return instrucaoIA('auto') + `
+
+VOCÊ É O ASSISTENTE DO APP (um panda simpático), numa conversa. Responda SEMPRE no formato
+{"resposta":"texto curto em português, no máximo 4 frases, valores como R$ 1.234,56","lancamentos":[...],"tarefas":[...]}
+- Se a mensagem registra algo (gasto, recebimento, compromisso), preencha as listas e, em "resposta", diga em uma frase o que entendeu.
+- Se for pergunta, responda em "resposta" usando SÓ os DADOS abaixo; listas vazias. Se os dados não bastarem, diga o que falta.
+- Não invente números. Conversa anterior serve só de contexto.
+
+DADOS DO APP (hoje ${hoje()}, valores em R$):
+${resumoParaIA()}`.slice(0, 19500);
+}
+
+async function enviarChat(texto) {
+  texto = String(texto || '').trim();
+  const arquivo = Chat.arquivo, anexo = Chat.nomeArquivo;
+  if ((!texto && !arquivo) || Chat.pensando) return;
+  const anteriores = Chat.msgs.slice(-6).map(m => `${m.de === 'eu' ? 'Usuário' : 'Assistente'}: ${m.texto}`).join('\n');
+  Chat.msgs.push({ de: 'eu', texto: texto || '(arquivo)', anexo });
+  Chat.arquivo = null; Chat.nomeArquivo = '';
+  Chat.pensando = true; gravarChat(); desenharChat();
+  const inp = $('#chat-form input[name=texto]'); if (inp) inp.placeholder = 'Escreva ou pergunte…';
+  try {
+    const j = await chamarPonte({ acao: 'ia', instrucao: instrucaoChat(), texto: (anteriores ? `Conversa até agora:\n${anteriores}\n\n` : '') + `Mensagem agora: ${texto || 'veja o arquivo'}`, arquivo }, 90000);
+    const r = lerRespostaIA(j.resposta);
+    const fila = montarFilaIA('auto', null, r);
+    Chat.msgs.push({ de: 'ia', texto: String(r.resposta || r.aviso || (fila.length ? 'Confere se está certo:' : 'Não entendi. Pode escrever de outro jeito?')),
+      propostas: fila.map(x => ({ tipo: x.tipo, dados: x.dados, estado: 'aberta' })) });
+  } catch (e) {
+    Chat.msgs.push({ de: 'ia', erro: true, texto: /fetch|network|load failed|abort/i.test(e.message) ? 'Sem conexão com a ponte do Google. Tente de novo.' : e.message });
+  }
+  Chat.pensando = false; gravarChat(); desenharChat();
+}
+
+/* ---------- propostas: salvar direto, editar na janela ou descartar ---------- */
+function propostaDe(ref) { const [k, j] = String(ref).split('|').map(Number); return Chat.msgs[k]?.propostas?.[j]; }
+function salvarProposta(p) {
+  const d = p.dados;
+  if (p.tipo === 'lancamento') {
+    const valor = Math.abs(parseValor(d.valor));
+    if (!valor || !String(d.desc || '').trim()) return false;
+    db.lancamentos.push({ id: uid(), tipo: d.tipo, desc: String(d.desc).trim(), categoria: d.categoria || 'Outros', valor, data: d.data || hoje(), fixo: !!d.fixo });
+    ui.mes = (d.data || hoje()).slice(0, 7);
+    reagir(d.tipo === 'receita' ? 'feliz' : 'triste', d.tipo === 'receita' ? 'Oba! Dinheiro entrando! 💰' : 'Anotado! 📝');
+    return true;
+  }
+  if (!d.data || !d.hora) return false;   // tarefa sem hora: precisa da janela
+  const e = eu(), para = d.para || (db.pessoas || []).map(x => x.id);
+  const vistos = {}; if (e && para.includes(e.id)) vistos[e.id] = new Date().toISOString();
+  db.tarefas = db.tarefas || [];
+  db.tarefas.push({ id: 'tf-' + uid(), titulo: d.titulo, data: d.data, hora: d.hora, horaFim: d.horaFim || '', mais: [], repete: d.repete || 'nao',
+    dias: d.dias || [], ate: d.ate || '', soLembrete: !!d.soLembrete, para, obs: d.obs || '', vistos, feito: false, feitos: {}, criadoPor: e ? e.id : '', criadoEm: new Date().toISOString() });
+  reagir('feliz', 'Marcado na agenda! 📅');
+  return true;
+}
+function editarProposta(p) {
+  const pre = { ...p.dados, _ia: { n: 1, total: 1, depois: () => { p.estado = 'salva'; gravarChat(); } } };
+  if (p.tipo === 'lancamento') modalLanc(null, pre.tipo, pre);
+  else modalTarefa(null, pre.data, pre);
+}
+
+const acoesChat = {
+  chatSugestao: v => { const inp = $('#chat-form input[name=texto]'); if (inp) inp.value = v; enviarChat(v); if (inp) inp.value = ''; return false; },
+  chatSalvar: v => {
+    const p = propostaDe(v); if (!p || p.estado !== 'aberta') return;
+    if (salvarProposta(p)) { p.estado = 'salva'; gravarChat(); } else editarProposta(p);
+  },
+  chatEditar: v => { const p = propostaDe(v); if (p) editarProposta(p); },
+  chatDescartar: v => { const p = propostaDe(v); if (p) { p.estado = 'descartada'; gravarChat(); } },
+  chatLimpar: () => { if (confirm('Apagar a conversa deste aparelho?')) { Chat.msgs = []; gravarChat(); } },
+};
+
+// Envio pelo formulário (fora do handler geral de formulários: este não tem data-f).
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'chat-form') return;
+  e.preventDefault();
+  const inp = e.target.querySelector('input[name=texto]'), v = inp.value;
+  inp.value = '';
+  enviarChat(v);
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('#chat-form [data-chat]'); if (!b) return;
+  const f = $('#chat-form');
+  if (b.dataset.chat === 'falar') ouvir(b, f.querySelector('input[name=texto]'), window.SpeechRecognition || window.webkitSpeechRecognition);
+  if (b.dataset.chat === 'arquivo') f.querySelector('input[type=file]').click();
+});
+document.addEventListener('change', async e => {
+  if (!e.target.matches('#chat-form input[type=file]')) return;
+  const a = e.target.files[0]; if (!a) return;
+  try {
+    Chat.arquivo = await prepararArquivo(a); Chat.nomeArquivo = a.name;
+    const inp = $('#chat-form input[name=texto]'); if (inp) { inp.placeholder = '📎 ' + a.name + ' — diga o que fazer (ou só envie)'; inp.focus(); }
+  } catch (err) { alert(err.message); }
+});
