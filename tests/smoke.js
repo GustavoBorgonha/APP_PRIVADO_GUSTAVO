@@ -70,6 +70,14 @@ async function modoLocal(navegador, url, erros) {
   await p.goto(url);
   confere(await p.isVisible('.nav'), 'abre direto, sem login');
 
+  // Janelas: no computador, clicar fora não fecha; o X fecha.
+  await p.click('.atalho >> text=Despesa');
+  await p.fill('[name=desc]', 'meio digitado');
+  await p.mouse.click(5, 5);
+  confere(await p.isVisible('#modal[open]') && await p.inputValue('[name=desc]') === 'meio digitado', 'no computador, clicar fora da janela não fecha (nem perde o que foi digitado)');
+  await p.click('#modal .modal-x');
+  confere(!(await p.isVisible('#modal[open]')), 'toda janela tem o X para fechar');
+
   await p.click('.atalho >> text=Despesa');
   await p.selectOption('#lanc-tipo', 'receita');
   await p.fill('[name=valor]', '8000'); await p.fill('[name=desc]', 'Salário');

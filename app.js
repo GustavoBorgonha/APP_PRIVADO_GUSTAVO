@@ -947,13 +947,17 @@ const modal = $('#modal');
 let aoSalvarModal = null;
 function abrirModal(html, aoSalvar) {
   fecharSeletor();
-  $('#modal-body').innerHTML = html;
+  // Toda janela ganha o X no canto (além do Cancelar de cada uma).
+  $('#modal-body').innerHTML = `<button type="button" class="modal-x" data-a="fecharModal" aria-label="Fechar" title="Fechar">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` + html;
   aoSalvarModal = aoSalvar;
   modal.showModal();
   $('#modal-body input:not([type=hidden])')?.focus();
 }
 function fecharModal() { modal.close(); aoSalvarModal = null; }
-modal.addEventListener('click', e => { if (e.target === modal) fecharModal(); });
+// Tocar fora fecha só no celular (janela em "folha"); no computador, só pelo X, Cancelar ou Esc — assim um clique
+// sem querer fora da janela não perde o que foi digitado.
+modal.addEventListener('click', e => { if (e.target === modal && matchMedia('(max-width: 600px)').matches) fecharModal(); });
 
 /* ---------- categorias: seleção, tela e cadastro ---------- */
 /* Seletor de categoria: no lugar do <select> nativo (que não dá para deixar bonito), um botão que abre
