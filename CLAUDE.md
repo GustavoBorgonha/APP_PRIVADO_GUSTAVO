@@ -48,6 +48,8 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   corrente, Lançamentos futuros, Revisar categorias, Categorias, Cotações, Cidades e Configurações. Finanças tem só
   "+ Lançamento", "Buscar/Importar" e o menu "⋯ Mais" (`details.menu-mais`) com o resto; à direita, Bancos e cartões,
   Para onde foi o dinheiro e Parcelas. Telas abertas pelo "Mais" têm botão "← Mais"; as de Finanças, "← Finanças".
+  Busca no Extrato (`#busca-lanc`, `ui.busca`, `casaBusca`): com 2+ letras procura em todos os meses (descrição, texto do banco,
+  categoria, banco, titular, data e valor — "45,90"), até 300 resultados com totais; redesenha com atraso de 250 ms e devolve o foco.
   O estado fica em `db = { lancamentos, planos }`; toda mudança chama `salvar()` e `render()`.
 - `chat.js` — **💬 Chat do Início** (Gemini pela ponte, `acao: 'ia'`): registra e responde perguntas. `instrucaoChat()` = `instrucaoIA('auto')` +
   formato `{resposta, lancamentos, tarefas}` + `resumoParaIA()` (totais por mês e categoria, onde mais gastou, últimos lançamentos,

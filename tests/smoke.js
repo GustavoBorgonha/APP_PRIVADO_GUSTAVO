@@ -1294,6 +1294,16 @@ async function previsaoEMetas(navegador, url, erros) {
   confere(Math.abs(r.meta.alvo - 11000 / 6) < 0.01 && Math.abs(r.meta.falta - (11000 / 6 - 500)) < 0.01, 'meta do mês do plano = o que faltava no começo do mês ÷ meses até a data');
   await p.click('.nav >> text=Início');
   confere(await p.isVisible('.comp >> text=para Casamento') && await p.isVisible('.chip >> text=Fim do mês'), 'Início lembra quanto guardar este mês e mostra a previsão');
+  // Busca de lançamentos (todos os meses).
+  await p.click('.nav >> text=Finanças');
+  await p.fill('#busca-lanc', 'alug');
+  await p.waitForSelector('.busca-res >> text=1 resultado');
+  confere(await p.isVisible('.movs >> text=Aluguel') && !(await p.isVisible('.movs >> text=Lanche')), 'busca pela descrição (sem acento, parte da palavra)');
+  await p.fill('#busca-lanc', '10,00');
+  await p.waitForSelector('.busca-res >> text=20 resultados');
+  confere(await p.evaluate(() => document.activeElement.id === 'busca-lanc'), 'busca pelo valor, em todos os meses, sem perder o foco do campo');
+  await p.click('[data-a=limparBusca]');
+  confere(!(await p.isVisible('.busca-res')), 'limpar a busca volta ao extrato do mês');
   confere(r.sem.total === 1560 && r.sem.media === 35 && r.sem.cats[0].nome === 'Moradia' && r.sem.cats[1].nome === 'Alimentação' && r.sem.planos[0].nome === 'Casamento',
     'resumo da semana: total, média das 4 semanas anteriores, categorias e planos (vai para o Telegram no domingo)');
   await ctx.close();

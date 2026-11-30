@@ -433,6 +433,17 @@ function vMais() {
       </section>
     </div>`;
 }
+// Busca de lançamentos: todas as palavras precisam aparecer (sem acento); número também casa com o valor ("45,90", "45.9", "1.234").
+function casaBusca(x, termo) {
+  const txt = semAcentoApp(`${x.desc} ${x.bruto || ''} ${x.categoria} ${x.banco || ''} ${x.titular || ''} ${fmtData(x.data)}`);
+  return semAcentoApp(termo).split(/\s+/).filter(Boolean).every(w => {
+    if (/^\d[\d.,]*$/.test(w)) {
+      const n = parseValor(w);
+      if (n && Math.abs(x.valor - n) < 0.005) return true;
+    }
+    return txt.includes(w);
+  });
+}
 function vFinancas() {
   agendarImportacao();
   const l = lancMes(ui.mes).sort((a, b) => b.data.localeCompare(a.data));
@@ -445,7 +456,10 @@ function vFinancas() {
   const porCat = {};
   valem.filter(x => x.tipo === 'despesa').forEach(x => porCat[x.categoria] = (porCat[x.categoria] || 0) + x.valor);
   const cats = Object.entries(porCat).sort((a, b) => b[1] - a[1]);
-  const visiveis = ui.filtro === 'todos' ? l : l.filter(x => x.tipo === ui.filtro);
+  // Busca: com 2+ letras, procura em todos os meses (descrição, texto do banco, categoria, banco, titular e valor).
+  const termo = String(ui.busca || '').trim(), buscando = termo.length >= 2;
+  const base = buscando ? db.lancamentos.filter(x => casaBusca(x, termo)).sort((a, b) => b.data.localeCompare(a.data)) : l;
+  const visiveis = (ui.filtro === 'todos' ? base : base.filter(x => x.tipo === ui.filtro)).slice(0, buscando ? 300 : Infinity);
   const dias = [];
   visiveis.forEach(x => { const d = dias[dias.length - 1]; if (d && d.data === x.data) d.itens.push(x); else dias.push({ data: x.data, itens: [x] }); });
   const [ano, mes] = ui.mes.split('-');
@@ -493,13 +507,16 @@ function vFinancas() {
     </div>
     <div class="cols-2" style="grid-template-columns:1.7fr 1fr">
       <div class="card">
-        <div class="topo secao"><h2>Extrato</h2>
+        <div class="topo secao"><h2>${buscando ? 'Busca' : 'Extrato'}</h2>
           <div class="filtros">${[['todos', 'Tudo'], ['receita', 'Receitas'], ['despesa', 'Despesas']].map(([f, r]) =>
             `<button class="${ui.filtro === f ? 'on' : ''}" data-a="filtro" data-v="${f}">${r}</button>`).join('')}</div></div>
+        <div class="busca-lanc"><input type="search" id="busca-lanc" value="${esc(ui.busca || '')}" placeholder="🔎 Buscar em todos os meses: descrição, valor, categoria…" aria-label="Buscar lançamentos" autocomplete="off">
+          ${ui.busca ? '<button class="x" data-a="limparBusca" aria-label="Limpar busca">✕</button>' : ''}</div>
+        ${buscando ? `<p class="muted small busca-res">${visiveis.length ? `${visiveis.length}${visiveis.length === 300 ? '+' : ''} resultado${visiveis.length === 1 ? '' : 's'} · despesas ${din(soma(visiveis.filter(x => x.tipo === 'despesa'), x => x.valor))} · receitas ${din(soma(visiveis.filter(x => x.tipo === 'receita'), x => x.valor))}` : ''}</p>` : ''}
         ${dias.length ? dias.map(d => `
           <div class="dia"><span>${rotuloDia(d.data)}</span><span>${din(soma(d.itens.filter(contaNoSaldo), x => x.tipo === 'receita' ? x.valor : -x.valor))}</span></div>
           <div class="movs">${d.itens.map(x => itemExtrato(x, { apagar: true })).join('')}</div>`).join('')
-      : `<div class="vazio">${panda('preguica')}Nenhum lançamento em ${nomeMes(ui.mes)}.</div>`}
+      : `<div class="vazio">${panda('preguica')}${buscando ? `Nada encontrado para "${esc(termo)}".` : `Nenhum lançamento em ${nomeMes(ui.mes)}.`}</div>`}
       </div>
       <div class="col-dir">
       ${cartaoPrevisao()}
@@ -1443,6 +1460,7 @@ async function importarCSV() {
 const acoes = {
   aba: v => { ui.aba = v; ui.plano = null; ui.naTriagem = false; ui.cotacao = null; },   // trocar de aba pausa a triagem (fica salva)
   mes: v => { ui.mes = mesDesloc(ui.mes, +v); },
+  limparBusca: () => { ui.busca = ''; },
   novoLanc: v => modalLanc(null, v),
   filtro: v => { ui.filtro = v; },
   mesHoje: () => { ui.mes = mesAtual(); },
@@ -1689,6 +1707,17 @@ document.addEventListener('change', e => {
 });
 
 
+// Busca de lançamentos: redesenha enquanto digita e devolve o foco ao campo.
+let tempoBusca;
+document.addEventListener('input', e => {
+  if (e.target.id !== 'busca-lanc') return;
+  clearTimeout(tempoBusca);
+  const v = e.target.value;
+  tempoBusca = setTimeout(() => {
+    ui.busca = v; render();
+    const inp = $('#busca-lanc'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  }, 250);
+});
 document.addEventListener('submit', e => {
   const f = e.target, tipo = f.dataset.f; if (!tipo) return;
   e.preventDefault();

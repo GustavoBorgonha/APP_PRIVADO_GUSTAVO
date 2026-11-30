@@ -1337,3 +1337,7 @@ button.chip.ativo { background: var(--ink); color: var(--ink-text); border-color
 .nota-item { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; }
 .nota-item input[name^=nome] { padding: 8px 10px; }
 .compra-add .btn { white-space: nowrap; }
+.busca-lanc { position: relative; margin: 0 0 12px; }
+.busca-lanc input { width: 100%; padding-right: 40px; }
+.busca-lanc .x { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); }
+.busca-res { margin: -4px 0 10px; }
