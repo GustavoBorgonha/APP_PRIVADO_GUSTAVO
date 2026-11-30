@@ -4,7 +4,9 @@
    Adicionar = naLista true. Marcar como comprado = naLista false + registra o dia (dá para desfazer no mesmo dia).
    Sugestões (sem IA, sem custo): pelo intervalo médio entre as compras de cada produto (ex.: leite a cada ~7 dias);
    quando a próxima compra "vence" em até 2 dias e o produto não está na lista, ele aparece como sugestão.
-   Gasto médio semanal com mercado vem dos lançamentos da categoria "Mercado" (últimas 8 semanas). */
+   Gasto médio semanal com mercado vem dos lançamentos da categoria "Mercado" (últimas 8 semanas).
+   🧾 Nota do mercado (Gemini, 1 pedido por nota): foto/PDF → itens com preço → cada produto ganha o preço em
+   precos: [{ data, valor (unitário), loja }] (últimos 30) e a compra do dia; a lista mostra o último preço e o que encareceu. */
 
 const SECOES = [
   ['Hortifrúti', '🥬', /banana|maca|maçã|laranja|limao|limão|tomate|alface|cebola|alho|batata|cenoura|fruta|verdura|legume|abacate|mamao|mamão|uva|morango|pepino|brocolis|brócolis|couve|repolho|abobrinha|melancia|melao|melão|pimentao|pimentão|cheiro|salsinha/],
@@ -22,6 +24,15 @@ const SECAO_OUTROS = ['Outros', '🛍️'];
 const secaoDe = nome => (SECOES.find(([, , re]) => re.test(semAcentoApp(nome)) || re.test(String(nome).toLowerCase())) || SECAO_OUTROS)[0];
 const iconeSecao = s => (SECOES.find(x => x[0] === s) || SECAO_OUTROS)[1];
 const produto = id => (db.compras || []).find(x => x.id === id);
+const ultimoPreco = p => (p.precos || []).length ? p.precos[p.precos.length - 1] : null;
+// Variação entre as duas últimas notas (só quando muda mais que 5%).
+function variacaoPreco(p) {
+  const ps = p.precos || []; if (ps.length < 2) return null;
+  const a = ps[ps.length - 2], b = ps[ps.length - 1];
+  if (!a.valor || !b.valor) return null;
+  const pct = (b.valor - a.valor) / a.valor * 100;
+  return Math.abs(pct) >= 5 ? { de: a.valor, para: b.valor, pct, quando: b.data } : null;
+}
 const produtoPorNome = nome => (db.compras || []).find(x => semAcentoApp(x.nome) === semAcentoApp(nome));
 
 // "2 leite, pão, banana x6" → [{ nome, qtd }]
@@ -89,7 +100,9 @@ function vCompras() {
     <form class="card compra-add" data-f="compra" autocomplete="off">
       <input name="texto" placeholder="Adicionar: leite, 2 pão, banana x6…" aria-label="Itens para adicionar" enterkeyhint="done">
       <button class="btn pri">Adicionar</button>
+      ${iaPronta() ? '<button type="button" class="btn" data-a="compraNota" title="Foto ou PDF da nota: registra o que foi comprado e os preços">🧾 Ler nota</button>' : ''}
     </form>
+    ${cartaoPrecos()}
     ${sug.length ? `<div class="card compra-sug"><div class="topo secao"><h2>💡 Hora de comprar de novo?</h2>
         <button class="link" data-a="compraTodasSug">Adicionar todas</button></div>
       <p class="muted small" style="margin:-6px 0 10px">Pelo histórico: produtos que vocês costumam comprar e já está na hora.</p>
@@ -101,7 +114,7 @@ function vCompras() {
       ${ordem.length ? ordem.map(s => `<div class="compra-secao"><span>${iconeSecao(s)} ${esc(s)}</span></div>
         ${porSecao[s].sort((a, b) => a.nome.localeCompare(b.nome)).map(p => `<label class="compra-item">
           <input type="checkbox" data-c="compraFeita" data-i="${esc(p.id)}">
-          <span class="compra-nome">${esc(p.nome)}${p.qtd ? ` <small>${esc(p.qtd)}</small>` : ''}</span>
+          <span class="compra-nome">${esc(p.nome)}${p.qtd ? ` <small>${esc(p.qtd)}</small>` : ''}${ultimoPreco(p) ? ` <small class="compra-preco">${din(ultimoPreco(p).valor)}</small>` : ''}</span>
           <button type="button" class="x" data-a="compraEditar" data-v="${esc(p.id)}" title="Editar" aria-label="Editar ${esc(p.nome)}">✎</button>
           <button type="button" class="x" data-a="compraTirar" data-v="${esc(p.id)}" title="Tirar da lista" aria-label="Tirar ${esc(p.nome)} da lista">✕</button>
         </label>`).join('')}`).join('')
@@ -118,6 +131,7 @@ function modalProduto(p) {
       <label class="full">Nome<input name="nome" required value="${esc(p.nome)}"></label>
       <label>Quantidade<input name="qtd" value="${esc(p.qtd || '')}" placeholder="Ex.: 2, 1 kg, 6 un"></label>
       <label>Seção<select name="secao">${[...SECOES.map(s => s[0]), 'Outros'].map(s => `<option ${s === p.secao ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+      ${(p.precos || []).length ? `<div class="full compra-hist"><span class="rotulo">Preços (notas)</span>${p.precos.slice(-6).reverse().map(x => `<div class="pl-linha pl-sub"><span>${fmtData(x.data)}${x.loja ? `<small>${esc(x.loja)}</small>` : ''}</span><b>${din(x.valor)}</b></div>`).join('')}</div>` : ''}
       ${(p.compras || []).length ? `<p class="muted small full" style="margin:0">Comprado ${p.compras.length}x${ritmoProduto(p) ? ` · ${textoRitmo(ritmoProduto(p))}` : ''} · última vez em ${fmtData(p.compras[p.compras.length - 1])}</p>` : ''}
       <div class="modal-acoes full"><button type="button" class="btn perigo" data-a="compraApagar" data-v="${esc(p.id)}" style="margin-right:auto">Apagar do histórico</button>
         <button type="button" class="btn" data-a="fecharModal">Cancelar</button><button class="btn pri">Salvar</button></div>
@@ -146,3 +160,71 @@ const acoesCompras = {
     db.compras = (db.compras || []).filter(x => x.id !== v); fecharModal();
   },
 };
+
+/* ---------- 🧾 nota do mercado ---------- */
+function cartaoPrecos() {
+  const vs = (db.compras || []).map(p => ({ p, v: variacaoPreco(p) })).filter(x => x.v && x.v.quando >= somaDias(hoje(), -45))
+    .sort((a, b) => b.v.pct - a.v.pct).slice(0, 8);
+  if (!vs.length) return '';
+  return `<div class="card compra-precos"><h2>🏷️ Preços na última nota</h2>
+    ${vs.map(({ p, v }) => `<div class="pl-linha"><span>${esc(p.nome)}<small>${din(v.de)} → ${din(v.para)}</small></span>
+      <b class="${v.pct > 0 ? 'neg' : 'pos'}">${v.pct > 0 ? '▲ +' : '▼ '}${v.pct.toFixed(0)}%</b></div>`).join('')}</div>`;
+}
+function instrucaoNota() {
+  const nomes = (db.compras || []).map(p => p.nome).slice(0, 200).join(', ');
+  return `Você lê notas fiscais / cupons de supermercado do Brasil (foto ou PDF). Responda SÓ com JSON:
+{"loja":"nome do mercado","data":"AAAA-MM-DD","total":número,"itens":[{"nome":"nome simples e genérico do produto em português, como numa lista de compras (ex.: Leite, Arroz, Banana, Detergente)","descricao":"como está escrito na nota","qtd":número,"preco":preço unitário em número,"total":total do item em número}]}
+Valores com ponto decimal. Ignore descontos/troco/impostos como itens (mas use o preço já com desconto quando aparecer no item).
+Produtos que já existem no app (use EXATAMENTE o mesmo nome quando for o mesmo produto): ${nomes || 'nenhum ainda'}.`;
+}
+function lerNota() {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = 'image/*,application/pdf';
+  inp.onchange = async () => {
+    const a = inp.files[0]; if (!a) return;
+    abrirModal(`<h2>🧾 Lendo a nota…</h2><p class="muted">A IA está lendo os itens e os preços. Leva alguns segundos.</p>
+      <div class="modal-acoes"><button type="button" class="btn" data-a="fecharModal">Cancelar</button></div>`);
+    try {
+      const arquivo = await prepararArquivo(a);
+      const j = await chamarPonte({ acao: 'ia', instrucao: instrucaoNota(), texto: 'Leia esta nota fiscal de mercado.', arquivo }, 90000);
+      const r = lerRespostaIA(j.resposta);
+      const itens = (Array.isArray(r.itens) ? r.itens : []).filter(x => x && String(x.nome || '').trim())
+        .map(x => ({ nome: String(x.nome).trim().replace(/^./, c => c.toUpperCase()), desc: String(x.descricao || ''), qtd: Number(x.qtd) || 1,
+          preco: Math.abs(Number(x.preco) || (Number(x.total) && Number(x.qtd) ? Number(x.total) / Number(x.qtd) : 0)) }));
+      if (!modal.open) return;
+      if (!itens.length) throw new Error('Não encontrei itens nessa nota. Tente uma foto mais nítida, com a nota inteira.');
+      modalNota({ loja: String(r.loja || '').trim(), data: /^\d{4}-\d{2}-\d{2}$/.test(r.data || '') && r.data <= hoje() ? r.data : hoje(), total: Number(r.total) || 0, itens });
+    } catch (e) {
+      if (modal.open) abrirModal(`<h2>🧾 Nota do mercado</h2><p class="ia-status erro">${esc(/fetch|network|load failed|abort/i.test(e.message) ? 'Sem conexão com a ponte do Google. Tente de novo.' : e.message)}</p>
+        <div class="modal-acoes"><button type="button" class="btn" data-a="fecharModal">Fechar</button></div>`);
+    }
+  };
+  inp.click();
+}
+function modalNota(n) {
+  abrirModal(`<h2>🧾 ${esc(n.loja || 'Nota do mercado')}</h2>
+    <p class="muted" style="margin-top:-6px">${fmtData(n.data)}${n.total ? ' · total ' + din(n.total) : ''} · confira os nomes (é por eles que o app junta o histórico).</p>
+    <form class="form" data-f="modal" id="nota-form">
+      <div class="full nota-itens">${n.itens.map((x, k) => `<div class="nota-item">
+        <input type="checkbox" name="ok${k}" checked aria-label="Registrar ${esc(x.nome)}">
+        <input name="nome${k}" value="${esc(x.nome)}" title="${esc(x.desc)}" aria-label="Produto">
+        <span class="muted small">${x.qtd > 1 ? x.qtd + '× ' : ''}${din(x.preco)}</span></div>`).join('')}</div>
+      <p class="muted small full" style="margin:0">Os itens marcados contam como comprados em ${fmtData(n.data)} (saem da lista) e guardam o preço.
+        A compra em si já costuma vir pelo banco; se não vier, lance o total em Finanças.</p>
+      <div class="modal-acoes full"><button type="button" class="btn" data-a="fecharModal">Cancelar</button><button class="btn pri">Registrar</button></div>
+    </form>`, d => {
+    db.compras = db.compras || [];
+    let k = 0;
+    n.itens.forEach((x, i) => {
+      if (!d['ok' + i]) return;
+      const nome = String(d['nome' + i] || x.nome).trim(); if (!nome) return;
+      let p = produtoPorNome(nome);
+      if (!p) { p = { id: 'cp-' + uid(), nome, secao: secaoDe(nome), qtd: '', naLista: false, compras: [], criadoEm: hoje() }; db.compras.push(p); }
+      if (x.preco) p.precos = [...(p.precos || []), { data: n.data, valor: Math.round(x.preco * 100) / 100, loja: n.loja }].slice(-30);
+      p.compras = [...new Set([...(p.compras || []), n.data])].sort().slice(-60);
+      p.naLista = false; k++;
+    });
+    reagir('feliz', `${k} ite${k === 1 ? 'm registrado' : 'ns registrados'} da nota! 🧾`);
+  });
+}
+acoesCompras.compraNota = () => lerNota();

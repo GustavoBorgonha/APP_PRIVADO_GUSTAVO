@@ -959,7 +959,9 @@ async function preencherComIA(navegador, url, erros) {
     if (pedido.acao === 'tarefas') corpo = { ok: true, enviados: 0, falhas: [] };
     if (pedido.acao === 'ia') {
       let resp;
-      if (/VOCÊ É O ASSISTENTE/.test(pedido.instrucao) && /Mensagem agora: coloca/.test(pedido.texto)) resp = { resposta: 'Coloquei na lista:', lancamentos: [], tarefas: [], compras: ['2 leite', 'pão'] };
+      if (/notas fiscais/.test(pedido.instrucao)) resp = { loja: 'Mercado Bom', data: '2026-11-29', total: 16.4,
+        itens: [{ nome: 'Leite', descricao: 'LEITE INT 1L', qtd: 2, preco: 5.2, total: 10.4 }, { nome: 'banana', descricao: 'BANANA PRATA KG', qtd: 1, preco: 6, total: 6 }] };
+      else if (/VOCÊ É O ASSISTENTE/.test(pedido.instrucao) && /Mensagem agora: coloca/.test(pedido.texto)) resp = { resposta: 'Coloquei na lista:', lancamentos: [], tarefas: [], compras: ['2 leite', 'pão'] };
       else if (/VOCÊ É O ASSISTENTE/.test(pedido.instrucao)) resp = /Mensagem agora: quanto/.test(pedido.texto) ? { resposta: 'Você gastou R$ 15,00 em Transporte.', lancamentos: [], tarefas: [] }
         : { resposta: 'Anotei, confere:', lancamentos: [{ tipo: 'despesa', valor: 30, desc: 'Cinema', categoria: 'Lazer', data: '2026-11-29' }], tarefas: [] };
       else if (/sem chave/.test(pedido.texto)) corpo = { ok: false, erro: 'Falta colar a chave do Gemini em GEMINI_KEY no Apps Script.' };
@@ -1002,6 +1004,16 @@ async function preencherComIA(navegador, url, erros) {
   await p.waitForFunction(() => db.compras.some(x => x.nome === 'Leite' && x.naLista && x.qtd === '2') && db.compras.some(x => x.nome === 'Pão' && x.naLista));
   confere(true, 'pelo chat dá para pôr itens na lista de compras');
   await p.evaluate(() => { Chat.msgs = []; gravarChat(); render(); });
+  // Nota do mercado: registra a compra e o preço de cada produto (e mostra o que encareceu).
+  await p.evaluate(() => { const l = db.compras.find(x => x.nome === 'Leite'); l.precos = [{ data: '2026-11-20', valor: 4.6, loja: 'Outro' }]; salvar(); });
+  await p.click('.nav >> text=Agenda'); await p.click('.seg >> text=Compras');
+  const [fcNota] = await Promise.all([p.waitForEvent('filechooser'), p.click('[data-a=compraNota]')]);
+  await fcNota.setFiles({ name: 'nota.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
+  await p.waitForSelector('#nota-form');
+  confere(await p.inputValue('#nota-form [name=nome0]') === 'Leite' && await p.inputValue('#nota-form [name=nome1]') === 'Banana', 'a IA lê os itens da nota com nomes simples');
+  await p.click('#modal button.pri');
+  await p.waitForFunction(() => { const l = db.compras.find(x => x.nome === 'Leite'); return l && !l.naLista && l.precos.length === 2 && l.precos[1].valor === 5.2 && l.compras.includes('2026-11-29'); });
+  confere(await p.isVisible('.compra-precos >> text=+13%'), 'guarda o preço, tira da lista e mostra o que ficou mais caro');
 
   // Início: dois gastos numa frase → duas janelas para conferir.
   await p.evaluate(() => modalIA('auto'));
@@ -1255,6 +1267,38 @@ async function listaDeCompras(navegador, url, erros) {
   await ctx.close();
 }
 
+// Previsão do fim do mês, meta mensal dos planos e resumo da semana (para o Telegram).
+async function previsaoEMetas(navegador, url, erros) {
+  console.log('Previsão do mês, meta mensal dos planos e resumo da semana');
+  const ctx = await navegador.newContext();
+  await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = null;' }));
+  const p = await ctx.newPage();
+  p.on('pageerror', e => erros.push('previsão: ' + e.message));
+  p.on('dialog', d => d.accept());
+  await p.goto(url);
+  const r = await p.evaluate(() => {
+    for (let k = 1; k <= 20; k++) db.lancamentos.push({ id: 'd' + k, tipo: 'despesa', desc: 'Lanche', categoria: 'Alimentação', valor: 10, data: somaDias(hoje(), -k) });
+    db.lancamentos.push({ id: 'fx', tipo: 'despesa', desc: 'Aluguel', categoria: 'Moradia', valor: 1500, data: somaDias(hoje(), -3), fixo: true });
+    const fim = (() => { const [a, m] = mesAtual().split('-').map(Number); return new Date(a, m, 0).getDate(); })();
+    db.agendados = [{ id: 'ag', tipo: 'despesa', desc: 'Internet', categoria: 'Contas', valor: 100, inicio: mesAtual() + '-' + String(fim).padStart(2, '0'), repete: 'nao', ate: '', feitos: {} }];
+    db.planos.push({ id: 'pm', tipo: 'casamento', nome: 'Casamento', meta: 12000, dataAlvo: mesDesloc(mesAtual(), 6) + '-15', notas: '', itens: [], tarefas: [],
+      aportes: [{ id: 'a1', valor: 1000, data: mesDesloc(mesAtual(), -1) + '-10', obs: '' }, { id: 'a2', valor: 500, data: mesAtual() + '-01', obs: '' }] });
+    salvar(); render();
+    return { prev: previsaoMes(), meta: metaDoMes(plano('pm')), sem: resumoSemana() };
+  });
+  confere(r.prev.confiavel && Math.abs(r.prev.diaria - 10) < 0.001 && r.prev.aPagar === 100,
+    'previsão usa o gasto do dia a dia (sem fixos) e as contas agendadas que faltam');
+  confere(Math.abs(r.prev.previsto - (r.prev.agora - 100 - 10 * r.prev.diasRest)) < 0.01, 'previsão = saldo até hoje − a pagar − dia a dia × dias que faltam');
+  await p.click('.nav >> text=Finanças');
+  confere(await p.isVisible('.prev-card >> text=Previsão para o fim do mês'), 'Finanças mostra a previsão com o detalhe');
+  confere(Math.abs(r.meta.alvo - 11000 / 6) < 0.01 && Math.abs(r.meta.falta - (11000 / 6 - 500)) < 0.01, 'meta do mês do plano = o que faltava no começo do mês ÷ meses até a data');
+  await p.click('.nav >> text=Início');
+  confere(await p.isVisible('.comp >> text=para Casamento') && await p.isVisible('.chip >> text=Fim do mês'), 'Início lembra quanto guardar este mês e mostra a previsão');
+  confere(r.sem.total === 1560 && r.sem.media === 35 && r.sem.cats[0].nome === 'Moradia' && r.sem.cats[1].nome === 'Alimentação' && r.sem.planos[0].nome === 'Casamento',
+    'resumo da semana: total, média das 4 semanas anteriores, categorias e planos (vai para o Telegram no domingo)');
+  await ctx.close();
+}
+
 (async () => {
   await new Promise(ok => servidor.listen(0, '127.0.0.1', ok));
   const url = `http://127.0.0.1:${servidor.address().port}/`;
@@ -1276,6 +1320,7 @@ async function listaDeCompras(navegador, url, erros) {
     await buscarDoBanco(navegador, url, erros);
     await bancosECartoes(navegador, url, erros);
     await listaDeCompras(navegador, url, erros);
+    await previsaoEMetas(navegador, url, erros);
     if (erros.length) throw new Error('Erros de JavaScript na página:\n' + erros.join('\n'));
     console.log('\nTudo certo ✅');
   } catch (e) {

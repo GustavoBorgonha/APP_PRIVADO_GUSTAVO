@@ -191,6 +191,16 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   e registra o dia (desfazer no mesmo dia). Sugestões sem IA (`sugestoesCompras`/`ritmoProduto`): intervalo médio entre as compras de cada
   produto; aparece quando a próxima "vence" em até 2 dias. Mostra o gasto médio semanal na categoria Mercado (8 semanas). O chat aceita
   `"compras": [...]` ("coloca leite e pão na lista") → proposta "🛒 Lista de compras".
+  **🧾 Ler nota** (Gemini, 1 pedido por nota; `lerNota`/`instrucaoNota`/`modalNota`): foto/PDF do cupom → itens com nome simples (a IA
+  recebe os nomes já usados para casar) → conferir → cada produto ganha `precos` [{ data, valor unitário, loja }] (30 últimos) e a compra do
+  dia. A lista mostra o último preço; "🏷️ Preços na última nota" (`cartaoPrecos`/`variacaoPreco`) mostra o que subiu/desceu ≥ 5%.
+- `previsao.js` — sem IA: **📈 previsão do fim do mês** (`previsaoMes`/`cartaoPrevisao`, no topo da coluna direita de Finanças e chip no Início):
+  saldo do mês até hoje + agendados pendentes do mês − parcelas que ainda caem − gasto do dia a dia (média diária dos últimos ≤ 90 dias, sem
+  fixos/agendados/parcelas/fatura; precisa de ≥ 14 dias) × dias que faltam. **Meta mensal dos planos** (`metaDoMes`/`linhaMetaDoMes`): o que
+  faltava no começo do mês ÷ meses até a data; aparece no cartão/tela do plano e nos compromissos do Início ("Guardar R$ X para…").
+  **Resumo da semana** (`resumoSemana`): vai em `pacoteAvisos().semana` para a ponte; no domingo às 19h (`HORA_SEMANA`, `resumoDaSemana`,
+  teste `testarResumoSemana`) o Telegram recebe total da semana × média das 4 anteriores, categorias, maiores gastos, previsão e planos
+  (só se o app foi aberto nos últimos 3 dias).
 - `cidades.js` + `planilha-config.js` — tela "Cidades de SC" (aba interna `cidades`, entrada pelo cartão em
   Planos), espelho da planilha do Google "Cidades_SC_visitadas" (aba Cidades). A planilha é a fonte: o app
   fala com ela por uma ponte em Apps Script (`apps-script/Codigo.gs`, publicada como App da Web; a URL vai em

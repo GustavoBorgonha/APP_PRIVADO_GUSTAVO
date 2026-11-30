@@ -380,7 +380,8 @@ function pacoteAvisos() {
       feitos: Object.keys(t.feitos || {}).filter(d => d >= recente).sort(),
       para: t.para, vistos: Object.keys(t.vistos || {}), por: t.criadoPor || '', alterada: t.alterada || '' }));
   const ps = (db.pessoas || []).map(p => ({ id: p.id, nome: p.nome }));
-  return { tarefas, pessoas: ps };
+  // Resumo da semana (o Telegram manda no domingo à noite) — só com login e lançamentos.
+  return { tarefas, pessoas: ps, semana: db.lancamentos.length ? resumoSemana() : null };
 }
 // Chamado depois de cada salvar(): manda para a ponte se algo dos avisos mudou.
 function avisarTarefas(forcar) {

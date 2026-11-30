@@ -309,6 +309,7 @@ function cardPlano(p) {
     <div class="barra"><i style="width:${pct}%"></i></div>
     <div class="linha"><span>${din(g)} de ${din(meta)}</span><strong>${pct.toFixed(0)}%</strong></div>
     <div class="linha muted"><span>${porMes || (falta <= 0 && meta ? '<span class="pos">Meta atingida 🎉</span>' : '')}</span></div>
+    ${linhaMetaDoMes(p)}
   </div>`;
 }
 
@@ -354,6 +355,7 @@ function vInicio() {
         <div class="chips">
           <span class="chip"><i class="seta pos">${IC.receita}</i>Receitas <b>${din(rec)}</b></span>
           <span class="chip"><i class="seta neg">${IC.despesa}</i>Despesas <b>${din(des)}</b></span>
+          ${db.lancamentos.length ? `<span class="chip" title="Previsão para o fim do mês (detalhes em Finanças)">📈 Fim do mês <b>${din(previsaoMes().previsto)}</b></span>` : ''}
         </div>
         <div class="ini-rapidas">
           <button class="btn mini" data-a="novoLanc" data-v="despesa">${IC.despesa} Despesa</button>
@@ -395,6 +397,7 @@ function cartaoCompromissos() {
   (typeof minhasPendencias === 'function' ? minhasPendencias() : []).forEach(o => itens.push(linha('📅', esc(o.t.titulo), quandoTarefa(o.t, o.data), 'aba', 'calendario')));
   ocorrencias(somaDias(hoje(), 7)).filter(o => o.estado === 'pendente' && o.data >= hoje()).forEach(o =>
     itens.push(linha(o.a.tipo === 'receita' ? '💰' : '🗓️', `${esc(o.a.desc)} · ${din(o.a.valor)}`, rotuloVencimento(o.data), 'aba', 'agenda')));
+  db.planos.forEach(p => { const r = metaDoMes(p); if (r && r.falta > 0.009) itens.push(linha('🎯', `Guardar ${din(r.falta)} para ${esc(p.nome)}`, `meta deste mês: ${din(r.alvo)} · já guardou ${din(r.esteMes)}`, 'abrirPlano', p.id)); });
   const naLista = (db.compras || []).filter(p => p.naLista).length, sugCompras = sugestoesCompras().length;
   if (naLista || sugCompras) itens.push(linha('🛒', naLista ? `Lista de compras · ${naLista} ${naLista === 1 ? 'item' : 'itens'}` : 'Lista de compras',
     sugCompras ? `${sugCompras} sugest${sugCompras === 1 ? 'ão' : 'ões'} pelo histórico` : 'Toque para ver', 'aba', 'compras'));
@@ -499,6 +502,7 @@ function vFinancas() {
       : `<div class="vazio">${panda('preguica')}Nenhum lançamento em ${nomeMes(ui.mes)}.</div>`}
       </div>
       <div class="col-dir">
+      ${cartaoPrevisao()}
       ${cartaoBancos()}
       <div class="card"><h2>Para onde foi o dinheiro</h2>
         ${cats.length ? `<div class="pilha">${cats.map(([c, v], i) => `<i class="c${i % 8}" style="flex:${v}" title="${esc(c)}"></i>`).join('')}</div>` +
@@ -833,6 +837,7 @@ function vPlano(p) {
     <div class="cols-2">
       <div class="card"><h2>Dinheiro guardado</h2>
         ${blocoBancoPlano(p)}
+        ${linhaMetaDoMes(p)}
         ${p.aportes.length ? `<table class="tabela"><tbody>${p.aportes.slice().sort((a, b) => b.data.localeCompare(a.data)).map(a => `<tr>
           <td>${fmtData(a.data)}</td><td class="muted">${esc(a.obs || '')}</td><td class="num ${a.valor < 0 ? 'neg' : 'pos'}">${din(a.valor)}</td>
           <td class="num"><button class="x" data-a="apagarAporte" data-p="${p.id}" data-v="${a.id}" title="Remover">✕</button></td></tr>`).join('')}</tbody></table>`

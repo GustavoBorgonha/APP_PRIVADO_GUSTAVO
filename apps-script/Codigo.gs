@@ -217,6 +217,7 @@ function receberTarefas(pedido) {
       tarefas: Array.isArray(pedido.tarefas) ? pedido.tarefas.slice(0, 500) : [],
       pessoas: Array.isArray(pedido.pessoas) ? pedido.pessoas.slice(0, 20) : [],
       site: String(pedido.site || ''), em: new Date().toISOString(),
+      semana: pedido.semana && typeof pedido.semana === 'object' ? pedido.semana : null,
     };
     guardarGrande('tarefas', dados);
     const r = avisarNovas(dados);
@@ -273,6 +274,7 @@ function avisarNovas(dados) {
 // Relógio a cada 5 minutos (criado por instalarAvisos): reenvia o que falhou, lembra na hora e manda o resumo das 8h.
 function avisosDeHora() {
   try { pluggyDiario(); } catch (e) { Logger.log('Aviso do banco: ' + e); }
+  try { resumoDaSemana(); } catch (e) { Logger.log('Resumo da semana: ' + e); }
   const dados = lerGrande('tarefas');
   if (!dados || !temToken()) return;
   const trava = LockService.getScriptLock();
@@ -698,3 +700,32 @@ function testarPluggy() {
   const r = pluggy({ tipo: 'contas' });
   Logger.log(JSON.stringify(r.ok ? { itens: r.itens, contas: r.contas.map(function (c) { return c.nome + ' · ' + c.tipo + ' · ' + c.numero; }) } : r));
 }
+
+/* ---------- resumo da semana (domingo, HORA_SEMANA) ----------
+   O app manda o resumo junto com as tarefas (dados.semana: total, média das 4 semanas anteriores, categorias, maiores gastos,
+   previsão do mês e quanto falta guardar nos planos). Só manda se o resumo for recente (o app foi aberto nos últimos 3 dias). */
+const HORA_SEMANA = 19;
+function resumoDaSemana(forcar) {
+  const props = PropertiesService.getScriptProperties();
+  const agora = new Date(), hojeTxt = Utilities.formatDate(agora, FUSO, 'yyyy-MM-dd');
+  const domingo = Utilities.formatDate(agora, FUSO, 'u') === '7';
+  if (!forcar && (!domingo || Number(Utilities.formatDate(agora, FUSO, 'H')) !== HORA_SEMANA || props.getProperty('semanaEm') === hojeTxt)) return '';
+  props.setProperty('semanaEm', hojeTxt);
+  const dados = lerGrande('tarefas'), s = dados && dados.semana;
+  if (!s || !temToken()) return 'Sem resumo (abra o app para atualizar) ou sem Telegram.';
+  const tresDias = Utilities.formatDate(new Date(agora.getTime() - 3 * 864e5), FUSO, 'yyyy-MM-dd');
+  if (s.ate < tresDias) return 'Resumo antigo: o app não foi aberto nos últimos dias.';
+  const brl = function (v) { return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.'); };
+  const dif = s.media ? Math.round((s.total - s.media) / s.media * 100) : null;
+  let t = '🐼 <b>Resumo da semana</b>\n💸 Gastos: <b>' + brl(s.total) + '</b>' + (dif === null ? '' : ' (' + (dif > 0 ? '+' : '') + dif + '% da média de ' + brl(s.media) + ')');
+  if ((s.cats || []).length) t += '\n🏷️ ' + s.cats.map(function (c) { return html(c.nome) + ' ' + brl(c.valor); }).join(' · ');
+  if ((s.maiores || []).length) t += '\n🔝 Maiores:\n' + s.maiores.map(function (x) { return '• ' + html(x.desc) + ' ' + brl(x.valor); }).join('\n');
+  if (typeof s.previsto === 'number') t += '\n📈 Previsão do fim do mês: <b>' + brl(s.previsto) + '</b>';
+  if ((s.planos || []).length) t += '\n🎯 Falta guardar este mês: ' + s.planos.map(function (p) { return html(p.nome) + ' ' + brl(p.falta); }).join(' · ');
+  const chats = JSON.parse(props.getProperty('tgChats') || '{}');
+  const destinos = chats._grupo ? [chats._grupo] : Object.keys(chats).filter(function (k) { return k !== '_grupo'; }).map(function (k) { return chats[k]; });
+  destinos.forEach(function (ch) { mandar(ch, t); });
+  return t;
+}
+// Para testar no editor: manda o resumo agora (mesmo fora de domingo).
+function testarResumoSemana() { Logger.log(resumoDaSemana(true)); }
