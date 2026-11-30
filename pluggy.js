@@ -79,24 +79,26 @@ function agendarImportacao() {
   if (r.desligado || r.dia === hoje()) return;
   setTimeout(() => importarDoBanco(false), 0);
 }
-async function importarDoBanco(manual) {
+// opts (recomeço): { de: 'AAAA-MM-DD' (busca todas as contas desde esse dia), antigos: lançamentos apagados (para
+// reaproveitar descrição/categoria do mesmo movimento), sugerir: memória do histórico feita ANTES de apagar }.
+async function importarDoBanco(manual, opts = {}) {
   if (!pluggyPronta() || importando) return;
   const antes = lerAuto();
   if (!manual && (antes.desligado || antes.dia === hoje())) return;
   importando = true;
   gravarAuto({ ...antes, dia: hoje() });   // marca já: se falhar, tenta de novo amanhã (ou no botão)
   if (manual && ['inicio', 'financas', 'extratos', 'dados'].includes(ui.aba)) renderSeguro();
-  let n = 0, ligados = 0, pulados = 0; const erros = [];
+  let n = 0, ligados = 0, pulados = 0, reaproveitados = 0; const erros = [];
   try {
     await carregarBancos(true);
     if (cacheBancos.erro) throw new Error(cacheBancos.erro);
-    const contas = cacheBancos.contas, lote = uid(), arquivo = `Banco (automático) · ${fmtData(hoje())}`;
-    const sugerir = memoriaHistorico(), usados = new Set();
+    const contas = cacheBancos.contas, lote = uid(), arquivo = opts.de ? `Banco (recomeço desde ${fmtData(opts.de)})` : `Banco (automático) · ${fmtData(hoje())}`;
+    const sugerir = opts.sugerir || memoriaHistorico(), usados = new Set(), antigos = opts.antigos || [], usadosAntigos = new Set();
     for (const c of contas) {
       const s = sugestaoConta(c, contas);
       const opc = { banco: s.banco || nomeContaPl(c), meio: c.tipo === 'CREDIT' ? 'credito' : 'debito', titular: s.titular };
       try {
-        const r = await transacoesDaConta(c, opc, s.de, hoje());
+        const r = await transacoesDaConta(c, opc, opts.de || s.de, hoje());
         const t = { ...opc, lote, arquivo, em: hoje(), meta: r.meta };
         r.itens.filter(i => i.estado === 'pendente').forEach(i => {
           const igual = l => !usados.has(l.id) && l.tipo === i.tipo && Math.abs(l.valor - i.valor) < 0.005 && Math.abs(diasEntre(l.data, i.data)) <= 1;
@@ -104,6 +106,15 @@ async function importarDoBanco(manual) {
           if (aMao) { usados.add(aMao.id); Object.assign(aMao, { origem: i.origem, banco: aMao.banco || opc.banco, meio: aMao.meio || opc.meio, titular: aMao.titular || opc.titular, bruto: aMao.bruto || i.bruto }); ligados++; return; }
           const deArquivo = db.lancamentos.find(l => l.origem && !l.origem.startsWith('pluggy:') && igual(l));
           if (deArquivo) { usados.add(deArquivo.id); pulados++; return; }
+          // Recomeço: o mesmo movimento que já existia (mesmo id do banco ou mesmo valor/tipo ±2 dias) volta com a sua descrição/categoria.
+          const velho = antigos.find(l => !usadosAntigos.has(l.id) && l.origem === i.origem) ||
+            antigos.find(l => !usadosAntigos.has(l.id) && l.tipo === i.tipo && Math.abs(l.valor - i.valor) < 0.005 && Math.abs(diasEntre(l.data, i.data)) <= 2);
+          if (velho) {
+            usadosAntigos.add(velho.id);
+            Object.assign(i, { desc: velho.desc, categoria: velho.categoria, fixo: !!velho.fixo, titular: opc.titular });
+            confirmarItem(i, t); n++; reaproveitados++;
+            return;
+          }
           const sug = sugerir(i) || ML.sugerir({ ...i, ...opc }) || {};
           if (sug.categoria) i.categoria = sug.categoria;
           if (sug.desc) i.desc = sug.desc + (i.parcela && !String(sug.desc).includes(`(${i.parcela}/`) ? ` (${i.parcela}/${i.parcelas})` : '');
@@ -118,7 +129,7 @@ async function importarDoBanco(manual) {
   importando = false;
   if (n || ligados) { salvar(); reagir('feliz', n ? `${n} lançamento${n > 1 ? 's' : ''} do banco! 🏦` : 'Conferi com o banco ✓'); }
   if (manual) alert(erros.length && !n ? 'Não consegui importar: ' + erros.join(' · ')
-    : `${n ? `${n} lançamento${n > 1 ? 's' : ''} novo${n > 1 ? 's' : ''} do banco.` : 'Nada novo no banco.'}${ligados ? ` ${ligados} que você já tinha lançado foram ligados ao banco.` : ''}${erros.length ? '\n\nAlgumas contas falharam: ' + erros.join(' · ') : ''}`);
+    : `${n ? `${n} lançamento${n > 1 ? 's' : ''} novo${n > 1 ? 's' : ''} do banco.` : 'Nada novo no banco.'}${reaproveitados ? ` ${reaproveitados} com a descrição e a categoria que você já tinha dado.` : ''}${ligados ? ` ${ligados} que você já tinha lançado foram ligados ao banco.` : ''}${erros.length ? '\n\nAlgumas contas falharam: ' + erros.join(' · ') : ''}`);
   if (['inicio', 'financas', 'extratos', 'dados'].includes(ui.aba)) renderSeguro();
 }
 const botaoPluggy = (cls = 'btn') => pluggyPronta() ? `<button class="${cls}" data-a="pluggyImportar" ${importando ? 'disabled' : ''}>${importando ? '⏳ Importando…' : '🔄 Atualizar do banco'}</button>` : '';
@@ -132,6 +143,45 @@ function statusImportacao() {
   return `Última importação: ${quando} · ${r.n ? `${r.n} novo${r.n > 1 ? 's' : ''}` : 'nada novo'}${r.erro ? ' · ⚠️ ' + r.erro : ''}`;
 }
 
+/* ---------- 🧹 Apagar e recomeçar pelo banco ----------
+   Baixa um backup, apaga os lançamentos (só os dos bancos conectados, ou todos) e busca tudo de novo desde uma data.
+   O que já existia é reaproveitado: o mesmo movimento volta com a descrição/categoria que você tinha dado, e o
+   histórico (memória feita antes de apagar) sugere o resto. Lançamentos de outros bancos e feitos à mão podem ficar. */
+function bancosConectados() {
+  const contas = cacheBancos?.contas || [];
+  return [...new Set(contas.map(c => sugestaoConta(c, contas).banco || nomeContaPl(c)).filter(Boolean))];
+}
+const doBancoConectado = (l, bancos) => !!l.banco && bancos.some(b => semAcentoApp(b) === semAcentoApp(l.banco));
+function modalRecomecar() {
+  const bancos = bancosConectados(), total = db.lancamentos.length, nBanco = db.lancamentos.filter(l => doBancoConectado(l, bancos)).length;
+  abrirModal(`<h2>🧹 Apagar e recomeçar pelo banco</h2>
+    <p class="muted" style="margin-top:-6px">Apaga os lançamentos e busca tudo de novo pela integração. Descrições e categorias que você já arrumou voltam nos mesmos movimentos.</p>
+    <form class="form" data-f="modal" id="recomecar-form">
+      <div class="full escolhas pluggy-contas">
+        <label class="escolha"><input type="radio" name="quais" value="banco" checked><span><b>Só os dos bancos conectados (${nBanco})</b>
+          <small>${esc(bancos.join(', ') || 'nenhum')}. Continuam os lançados à mão e os de outros bancos (${total - nBanco}).</small></span></label>
+        <label class="escolha"><input type="radio" name="quais" value="todos"><span><b>Todos os lançamentos (${total})</b>
+          <small>Inclusive os feitos à mão e os de bancos que não estão na Pluggy (esses não voltam).</small></span></label>
+      </div>
+      <label class="full">Buscar no banco desde<input type="date" name="de" required value="${somaDias(hoje(), -365)}" max="${hoje()}"></label>
+      <p class="muted small full" style="margin:0">Pelo Open Finance os bancos costumam liberar até uns 12 meses de histórico (cartão às vezes menos).</p>
+      <p class="tri-aviso full">💾 Antes de apagar, o app baixa um <b>backup</b> com tudo. Se algo der errado: Configurações → Restaurar backup.</p>
+      <label class="full cal-check"><input type="checkbox" name="certeza" required><span>Entendi, pode apagar e buscar de novo</span></label>
+      <div class="modal-acoes full"><button type="button" class="btn" data-a="fecharModal">Cancelar</button><button class="btn perigo">Apagar e recomeçar</button></div>
+    </form>`, d => { recomecarPeloBanco(d.quais, d.de); });
+}
+async function recomecarPeloBanco(quais, de) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(de || '')) return;
+  baixar(`backup-meu-controle-antes-do-recomeco-${hoje()}.json`, JSON.stringify(db, null, 2), 'application/json');
+  const bancos = bancosConectados(), sugerir = memoriaHistorico();   // memória feita antes de apagar
+  const antigos = db.lancamentos.filter(l => quais === 'todos' || doBancoConectado(l, bancos));
+  const ids = new Set(antigos.map(l => l.id));
+  db.lancamentos = db.lancamentos.filter(l => !ids.has(l.id));
+  const mem = lerMemPluggy(); Object.values(mem.contas || {}).forEach(c => { c.ate = ''; }); gravarMemPluggy(mem);
+  salvar(); render();
+  await importarDoBanco(true, { de, antigos, sugerir });
+}
+
 /* ---------- Configurações: contas do banco (banco/titular de cada uma) ---------- */
 function cartaoConfigBanco() {
   if (!pluggyPronta() || !pluggyConfigurada() || !cacheBancos?.contas?.length) return '';
@@ -143,7 +193,7 @@ function cartaoConfigBanco() {
       <span>${c.tipo === 'CREDIT' ? '💳' : '🏦'} <b>${esc(rotuloConta(c))}</b></span>
       <input data-c="pluggyConta" data-i="${esc(c.id)}" data-f="banco" value="${esc(s.banco)}" placeholder="Banco" aria-label="Banco de ${esc(nomeContaPl(c))}">
       <input data-c="pluggyConta" data-i="${esc(c.id)}" data-f="titular" value="${esc(s.titular)}" placeholder="De quem é" aria-label="Titular de ${esc(nomeContaPl(c))}"></div>`; }).join('')}</div>
-    <div class="acoes" style="margin-top:12px">${botaoPluggy()}</div>
+    <div class="acoes" style="margin-top:12px">${botaoPluggy()}<button class="btn perigo" data-a="pluggyRecomecar">🧹 Apagar e recomeçar pelo banco</button></div>
   </div>`;
 }
 // Alterações do cartão de configurações (chamado pelo "change" geral do app).
@@ -362,6 +412,7 @@ function modalLigarPlano(id) {
 
 const acoesPluggy = {
   pluggyImportar: () => { importarDoBanco(true); return Promise.resolve(); },
+  pluggyRecomecar: () => modalRecomecar(),
   pluggyAtualizar: () => { carregarBancos(true).catch(() => {}); },
   pluggyAgendarFatura: v => agendarFatura(v),
   pluggyLigar: v => modalLigarPlano(v),

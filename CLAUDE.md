@@ -173,6 +173,9 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   fica de fora; lançamento à mão (sem origem) com mesmo valor/tipo ±1 dia só recebe a origem do banco (`ligados`); vindo de arquivo
   (OFX/CSV) com mesmo valor/tipo ±1 dia é pulado. Configurações → "🏦 Banco (Pluggy)" (`cartaoConfigBanco`): liga/desliga e banco/titular
   de cada conta (`apg-pluggy`, por aparelho; sem nada, adivinha pelo nome da conta e pelo dono).
+  **🧹 Apagar e recomeçar pelo banco** (`modalRecomecar`/`recomecarPeloBanco`, em Configurações): baixa backup, apaga os lançamentos dos
+  bancos conectados (`doBancoConectado`) ou todos, zera o `ate` das contas e chama `importarDoBanco(true, { de, antigos, sugerir })`: o mesmo
+  movimento (mesma origem, ou mesmo valor/tipo ±2 dias) volta com a descrição/categoria antigas; `sugerir` = memória feita antes de apagar.
   `itemDaPluggy`: `origem: 'pluggy:<id>'`, DEBIT/CREDIT, dia/hora em Brasília (meia-noite UTC = data sem hora), memo no formato do Inter
   ("Pix: Fulano"/loja), CPF/CNPJ no `bruto`, `saldoBanco` em BANK, `parcela`/`parcelas` ("(2/10)" na descrição), `catBanco` (categoria da
   Pluggy, mapeada em `CAT_PLUGGY` quando ficou "Outros") e `cnae` — os dois também viram atributos do `ML`. Pendentes ficam de fora.

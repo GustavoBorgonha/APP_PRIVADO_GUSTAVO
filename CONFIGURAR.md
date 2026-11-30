@@ -116,6 +116,9 @@ O app **importa sozinho do banco uma vez por dia** (quando alguém abre o app) e
 Você só edita se algo vier errado. Também dá para buscar na hora em **Finanças → 🔄 Atualizar do banco**. Não duplica: o que veio
 do banco não entra de novo, e o que você já tinha lançado à mão (mesmo valor e dia) só é ligado ao banco.
 Em **Mais → Configurações → 🏦 Banco (Pluggy)**: ligar/desligar o automático e dizer de que banco e de quem é cada conta.
+Lá também tem **🧹 Apagar e recomeçar pelo banco**: baixa um backup, apaga os lançamentos (só os dos bancos conectados, ou
+todos) e busca tudo de novo desde a data que você escolher. Descrições e categorias que você já tinha arrumado voltam nos
+mesmos movimentos.
 
 Uso pessoal (grátis): conector **MeuPluggy**.
 1. Crie a conta em **https://meu.pluggy.ai** e conecte lá os seus bancos (Open Finance).

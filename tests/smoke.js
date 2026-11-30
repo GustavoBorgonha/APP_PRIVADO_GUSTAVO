@@ -1116,6 +1116,20 @@ async function buscarDoBanco(navegador, url, erros) {
   await p.uncheck('[data-c=pluggyAuto]');
   const mem = await p.evaluate(() => ({ m: lerMemPluggy(), a: lerAuto() }));
   confere(mem.m.contas.acc1.titular === 'Conjunta' && mem.a.desligado === true, 'Configurações: escolher de quem é cada conta e desligar o automático');
+  // Apagar e recomeçar pelo banco: baixa backup, apaga os do banco e reimporta reaproveitando descrição/categoria.
+  await p.evaluate(() => { const l = db.lancamentos.find(x => x.origem === 'pluggy:tx1'); l.desc = 'Aluguel do João'; l.categoria = 'Moradia';
+    db.lancamentos.push({ id: 'dinheiro', tipo: 'despesa', desc: 'Feira (dinheiro)', categoria: 'Mercado', valor: 40, data: '2026-11-27' }); salvar(); render(); });
+  await p.click('[data-a=pluggyRecomecar]');
+  await p.fill('#recomecar-form [name=de]', '2026-01-01');
+  await p.check('#recomecar-form [name=certeza]');
+  const [backup] = await Promise.all([p.waitForEvent('download'), p.click('#recomecar-form button.perigo')]);
+  confere(backup.suggestedFilename().startsWith('backup-meu-controle-antes-do-recomeco'), 'antes de apagar, baixa um backup');
+  await p.waitForFunction(() => { const l = db.lancamentos.find(x => x.origem === 'pluggy:tx1'); return l && l.desc === 'Aluguel do João' && l.loteArquivo.includes('recomeço'); });
+  const depois = await p.evaluate(() => ({ pix: db.lancamentos.filter(x => x.origem === 'pluggy:tx1'), cat: db.lancamentos.find(x => x.origem === 'pluggy:tx1').categoria,
+    dinheiro: db.lancamentos.some(x => x.id === 'dinheiro'), mao: db.lancamentos.some(x => x.id === 'mao') }));
+  confere(depois.pix.length === 1 && depois.cat === 'Moradia', 'recomeço reimporta sem duplicar e o movimento volta com a descrição e a categoria que você tinha dado');
+  confere(depois.dinheiro && !depois.mao, 'só apaga os dos bancos conectados; o lançado à mão sem banco continua');
+  confere(pedidos.filter(x => x.tipo === 'transacoes').pop().de === '2026-01-01', 'busca no banco desde a data escolhida');
   await ctx.close();
 }
 
