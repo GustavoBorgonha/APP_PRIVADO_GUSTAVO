@@ -2,7 +2,8 @@
  * Meu Controle — ponte entre o app e o Google:
  *   - planilha "Cidades_SC_visitadas" (aba Cidades);
  *   - avisos no Telegram das tarefas do calendário (robô próprio, criado no @BotFather);
- *   - "✨ Com IA": manda o texto/foto para o Google Gemini e devolve os campos preenchidos.
+ *   - "✨ Com IA": manda o texto/foto para o Google Gemini e devolve os campos preenchidos;
+ *   - "🏦 Buscar do banco": lê contas e transações na Pluggy (Open Finance, conector MeuPluggy).
  *
  * Como instalar (passo a passo no CONFIGURAR.md):
  *   1. Na planilha: Extensões → Apps Script (ou crie um projeto novo em https://script.google.com).
@@ -13,6 +14,7 @@
  *   4. Autorize e copie o endereço que termina em /exec.
  *   5. Telegram: crie o robô no @BotFather e cole o código (token) dele em TELEGRAM_TOKEN, aqui embaixo.
  *   5b. IA: crie a chave grátis em https://aistudio.google.com/apikey e cole em GEMINI_KEY, aqui embaixo.
+ *   5c. Pluggy: cole o Client ID, o Client Secret e o(s) Item ID(s) do MeuPluggy em PLUGGY_..., aqui embaixo.
  *   6. Avisos do calendário: no editor, escolha a função "instalarAvisos" e clique em Executar (1 vez só).
  *      Ela cria o relógio que manda o resumo diário às 8h e reenvia avisos que falharam.
  *   Ao trocar o código: Implantar → Gerenciar implantações → lápis → Versão: "Nova versão" → Implantar
@@ -34,6 +36,11 @@ const TELEGRAM_TOKEN = 'COLE_AQUI_O_TOKEN_DO_BOTFATHER';
 const GEMINI_KEY = 'COLE_AQUI_A_CHAVE_DO_GEMINI';
 // Modelos em ordem de preferência ("latest" = versão mais nova do Flash; se um estiver no limite, tenta o próximo).
 const GEMINI_MODELOS = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
+// Pluggy (dashboard.pluggy.ai → Aplicações). O Client Secret é senha: não mostre a ninguém.
+const PLUGGY_CLIENT_ID = 'COLE_AQUI_O_CLIENT_ID';
+const PLUGGY_CLIENT_SECRET = 'COLE_AQUI_O_CLIENT_SECRET';
+// Item ID da conexão MeuPluggy (aparece no dashboard depois de conectar). Mais de um: ['id1', 'id2'].
+const PLUGGY_ITENS = ['COLE_AQUI_O_ITEM_ID'];
 const ABA = 'Cidades';
 // A planilha é aberta pelo ID: funciona tanto colado dentro da planilha quanto num projeto novo em script.google.com.
 const PLANILHA_ID = '1pkkeJRWrSxaPUr93GzzqH0mPm-cBv3GuuGqb31PE5Y8';
@@ -52,6 +59,7 @@ function doPost(e) {
     if (pedido.acao === 'telegram') return resposta(estadoTelegram());
     if (pedido.acao === 'teste') return resposta(testeAviso(pedido.pessoa || {}));
     if (pedido.acao === 'ia') return resposta(perguntarIA(pedido));
+    if (pedido.acao === 'pluggy') return resposta(pluggy(pedido));
     if (pedido.acao && ['ler', 'salvar'].indexOf(pedido.acao) < 0) return resposta({ ok: false, erro: 'acao-desconhecida' });
     const aba = SpreadsheetApp.openById(PLANILHA_ID).getSheetByName(ABA);
     if (!aba) return resposta({ ok: false, erro: 'aba-nao-encontrada' });
@@ -495,4 +503,100 @@ function perguntarIA(p) {
 // Para testar no editor: escolha "testarIA" e clique em Executar; o resultado aparece no registro.
 function testarIA() {
   Logger.log(JSON.stringify(perguntarIA({ instrucao: 'Responda só JSON: {"lancamentos":[{"desc":"","valor":0,"data":"AAAA-MM-DD"}]}', texto: 'gastei 45,90 no mercado hoje' })));
+}
+
+/* ---------- 🏦 Pluggy (Open Finance) ----------
+   Só leitura: lista as contas dos itens em PLUGGY_ITENS e as transações de uma conta num período.
+   API: POST /auth (clientId + clientSecret → apiKey), GET /items/{id}, GET /accounts?itemId=,
+   GET /v2/transactions?accountId=&dateFrom=&dateTo= (páginas pelo cursor "next"). Nada é guardado aqui
+   além da apiKey temporária (cache de 1 hora). */
+const PLUGGY_API = 'https://api.pluggy.ai';
+function temPluggy() {
+  return [PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET].every(function (x) { return x && x.indexOf('COLE_AQUI') < 0; }) &&
+    PLUGGY_ITENS.filter(function (x) { return x && x.indexOf('COLE_AQUI') < 0; }).length > 0;
+}
+function pluggy(p) {
+  if (!temPluggy()) return { ok: false, erro: 'Falta configurar a Pluggy no Apps Script: PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET e PLUGGY_ITENS (CONFIGURAR.md).' };
+  try {
+    if (p.tipo === 'contas') return pluggyContas();
+    if (p.tipo === 'transacoes') return pluggyTransacoes(p);
+    return { ok: false, erro: 'acao-desconhecida' };
+  } catch (e) {
+    return { ok: false, erro: String((e && e.message) || e) };
+  }
+}
+function chavePluggy(nova) {
+  const cache = CacheService.getScriptCache();
+  if (!nova) { const k = cache.get('pluggyKey'); if (k) return k; }
+  const r = UrlFetchApp.fetch(PLUGGY_API + '/auth', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    payload: JSON.stringify({ clientId: PLUGGY_CLIENT_ID, clientSecret: PLUGGY_CLIENT_SECRET }),
+  });
+  let j = {}; try { j = JSON.parse(r.getContentText()); } catch (e) { /* sem JSON */ }
+  if (r.getResponseCode() !== 200 || !j.apiKey) throw new Error('A Pluggy recusou o Client ID / Client Secret (' + r.getResponseCode() + ' ' + (j.message || '') + '). Confira no Apps Script.');
+  cache.put('pluggyKey', j.apiKey, 3600);
+  return j.apiKey;
+}
+function pluggyGet(caminho) {
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    const r = UrlFetchApp.fetch(PLUGGY_API + '/' + caminho, { headers: { 'X-API-KEY': chavePluggy(tentativa > 0) }, muteHttpExceptions: true });
+    const cod = r.getResponseCode();
+    if (cod === 401 && tentativa === 0) continue;   // chave vencida: pega outra
+    let j = {}; try { j = JSON.parse(r.getContentText()); } catch (e) { /* sem JSON */ }
+    if (cod !== 200) throw new Error('A Pluggy respondeu ' + cod + ' em ' + caminho.split('?')[0] + ': ' + (j.message || r.getContentText().slice(0, 150)));
+    return j;
+  }
+}
+function itensPluggy() { return PLUGGY_ITENS.filter(function (x) { return x && x.indexOf('COLE_AQUI') < 0; }); }
+function contasDoItem(id) {
+  return (pluggyGet('accounts?itemId=' + encodeURIComponent(id)).results || []).map(function (a) {
+    return { id: a.id, itemId: a.itemId, tipo: a.type, subtipo: a.subtype, nome: a.name, apelido: a.marketingName || '',
+      numero: a.number || '', saldo: a.balance, dono: a.owner || '', moeda: a.currencyCode };
+  });
+}
+function pluggyContas() {
+  const itens = [], contas = [];
+  itensPluggy().forEach(function (id) {
+    try {
+      const it = pluggyGet('items/' + encodeURIComponent(id));
+      itens.push({ id: id, conector: (it.connector || {}).name || '', status: it.status, atualizado: it.lastUpdatedAt || '',
+        erro: it.error ? (it.error.message || it.error.code || '') : '' });
+      Array.prototype.push.apply(contas, contasDoItem(id));
+    } catch (e) {
+      itens.push({ id: id, conector: '', status: 'ERRO', atualizado: '', erro: String(e.message || e) });
+    }
+  });
+  return { ok: true, itens: itens, contas: contas };
+}
+function pluggyTransacoes(p) {
+  const conta = String(p.conta || '');
+  // Só contas dos itens configurados aqui.
+  const minhas = [];
+  itensPluggy().forEach(function (id) { Array.prototype.push.apply(minhas, contasDoItem(id)); });
+  if (!minhas.some(function (a) { return a.id === conta; })) return { ok: false, erro: 'Conta não encontrada nos itens da Pluggy configurados.' };
+  const data = function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : ''; };
+  let q = 'v2/transactions?accountId=' + encodeURIComponent(conta) + (data(p.de) ? '&dateFrom=' + p.de : '') + (data(p.ate) ? '&dateTo=' + p.ate : '');
+  const lista = [];
+  for (let pag = 0; pag < 60; pag++) {
+    const j = pluggyGet(q);
+    (j.results || []).forEach(function (t) {
+      const pd = t.paymentData || {}, cc = t.creditCardMetadata || {};
+      lista.push({ id: t.id, data: t.date, desc: t.description || '', raw: t.descriptionRaw || '', tipo: t.type, valor: t.amount,
+        saldo: typeof t.balance === 'number' ? t.balance : null, status: t.status || 'POSTED', ordem: typeof t.order === 'number' ? t.order : null,
+        metodo: pd.paymentMethod || '', pagador: (pd.payer || {}).name || '', recebedor: (pd.receiver || {}).name || '',
+        docPagador: ((pd.payer || {}).documentNumber || {}).value || '', docRecebedor: ((pd.receiver || {}).documentNumber || {}).value || '',
+        loja: (t.merchant || {}).name || (t.merchant || {}).businessName || '', operacao: t.operationType || '',
+        compra: cc.purchaseDate || '', parcela: cc.installmentNumber || null, parcelas: cc.totalInstallments || null, quando: cc.transactionDateTime || '' });
+    });
+    const m = j.next && /[?&]after=([^&]+)/.exec(j.next);
+    if (!m) break;
+    q = q.replace(/&after=[^&]*/, '') + '&after=' + m[1];
+  }
+  return { ok: true, transacoes: lista };
+}
+
+// Para testar no editor: escolha "testarPluggy" e clique em Executar; o resultado aparece no registro.
+function testarPluggy() {
+  const r = pluggy({ tipo: 'contas' });
+  Logger.log(JSON.stringify(r.ok ? { itens: r.itens, contas: r.contas.map(function (c) { return c.nome + ' · ' + c.tipo + ' · ' + c.numero; }) } : r));
 }

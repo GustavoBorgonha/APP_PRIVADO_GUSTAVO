@@ -440,6 +440,7 @@ function vFinancas() {
       <button class="btn" data-a="copiarMes">Copiar fixos do mês anterior</button>
       <button class="btn" data-a="exportarCSV">Exportar planilha</button>
       <button class="btn" data-a="importarExtrato">Importar extrato do banco</button>
+      ${botaoPluggy()}
       <button class="btn" data-a="importarCSV">Importar planilha</button>
       <button class="btn" data-a="aba" data-v="agenda">📅 Lançamentos futuros</button>
       <button class="btn" data-a="aba" data-v="contas">🏦 Conta corrente</button>
@@ -838,7 +839,7 @@ function vExtratos() {
   return `
     <div class="topo">
       <div><h1>Extratos</h1><p class="sub" style="margin:0">Importe o extrato do banco, revise na triagem e acompanhe o histórico.</p></div>
-      <button class="btn pri" data-a="importarExtrato">${IC.importar} Importar extrato</button>
+      <div class="acoes">${botaoPluggy()}<button class="btn pri" data-a="importarExtrato">${IC.importar} Importar extrato</button></div>
     </div>
     ${App.modo === 'nuvem' && App.triagemSemNuvem ? `<p class="tri-aviso forte" style="margin:0 0 16px">⚠️ A triagem está salva só neste aparelho:
       ${App.triagemSemNuvem === 'regras' ? 'falta atualizar as regras do Firebase (veja o CONFIGURAR.md, passo 2).' : 'não foi possível falar com a nuvem.'}</p>` : ''}
@@ -875,7 +876,7 @@ function vExtratos() {
       </div>`;
     }).join('')
     : `<div class="card vazio">${panda('preguica')}Nenhum extrato importado ainda.<br>
-        <div class="acoes" style="justify-content:center;margin-top:14px"><button class="btn pri" data-a="importarExtrato">Importar o primeiro</button></div></div>`}
+        <div class="acoes" style="justify-content:center;margin-top:14px">${botaoPluggy()}<button class="btn pri" data-a="importarExtrato">Importar o primeiro</button></div></div>`}
     ${lotes.length ? '<p class="muted small">Cancelar uma importação apaga todos os lançamentos que vieram daquele extrato, mesmo os já confirmados. Extratos importados antes do histórico existir não aparecem aqui.</p>' : ''}`;
 }
 
@@ -951,7 +952,7 @@ function abrirModal(html, aoSalvar) {
   $('#modal-body').innerHTML = `<button type="button" class="modal-x" data-a="fecharModal" aria-label="Fechar" title="Fechar">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` + html;
   aoSalvarModal = aoSalvar;
-  modal.showModal();
+  if (!modal.open) modal.showModal();   // trocar o conteúdo de uma janela já aberta
   $('#modal-body input:not([type=hidden])')?.focus();
 }
 function fecharModal() { modal.close(); aoSalvarModal = null; }
@@ -1547,7 +1548,7 @@ ${usados.length === 1 ? 'O lançamento que usa' : `Os ${usados.length} lançamen
   },
 };
 
-Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes, acoesIA);
+Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes, acoesIA, acoesPluggy);
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el) return;

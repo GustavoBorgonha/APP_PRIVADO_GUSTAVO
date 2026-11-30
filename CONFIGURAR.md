@@ -107,3 +107,26 @@ confere e salva. A chave fica só no Apps Script (o site não vê).
 
 Privacidade: no plano grátis o Google pode usar o que é enviado para melhorar os produtos dele. O app só
 manda o texto/arquivo daquele pedido, os nomes das categorias e o primeiro nome das pessoas da Agenda.
+
+## 🏦 Buscar do banco (Pluggy / Open Finance)
+
+O botão **🏦 Buscar do banco** (aba Extratos e Finanças) traz as transações direto do banco pela Pluggy,
+pela mesma ponte do Apps Script. Elas entram na **triagem**, igual a um extrato importado: nada é lançado
+sem você confirmar, e o que já foi lançado aparece como duplicado.
+
+Uso pessoal (grátis): conector **MeuPluggy**.
+1. Crie a conta em **https://meu.pluggy.ai** e conecte lá os seus bancos (Open Finance).
+2. Em **https://dashboard.pluggy.ai**, conecte o conector **MeuPluggy** (com o login do Meu Pluggy) e copie o
+   **Item ID** que aparece. Faça isso dentro dos dias de teste do dashboard: depois do teste, as conexões continuam,
+   mas não dá para criar novas.
+3. No dashboard, copie o **Client ID** e o **Client Secret** da aplicação. O Secret é senha: não mande para ninguém.
+4. No Apps Script, cole o código novo de [`apps-script/Codigo.gs`](apps-script/Codigo.gs), preencha de novo
+   `EMAILS_PERMITIDOS`, `TELEGRAM_TOKEN` e `GEMINI_KEY` e preencha `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET` e
+   `PLUGGY_ITENS` (o Item ID entre aspas, dentro dos colchetes). Salve.
+5. **Testar no editor (opcional):** escolha **testarPluggy** → **Executar**. No registro aparecem as suas contas.
+6. **Publicar:** **Implantar → Gerenciar implantações → lápis → Versão: Nova versão → Implantar**.
+
+No app: **Extratos → 🏦 Buscar do banco** → escolha a conta, confira banco/titular e o período → **Buscar**.
+Repita para cada conta (uma triagem por vez). O app lembra até que dia já buscou em cada conta.
+Transações ainda pendentes no banco ficam de fora até serem efetivadas. Os dados são atualizados pelo Meu Pluggy;
+se uma conexão der erro, reconecte o banco em meu.pluggy.ai.

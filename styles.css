@@ -1191,3 +1191,7 @@ button.chip.ativo { background: var(--ink); color: var(--ink-text); border-color
 .ia-status.erro { background: color-mix(in srgb, var(--red) 10%, var(--card)); }
 .ia-marca { font-size: 12px; font-weight: 600; vertical-align: middle; padding: 3px 9px; border-radius: 999px; background: var(--aurora); color: #1d2221; margin-left: 6px; }
 .ia-confira { margin: 0; font-size: 13px; color: var(--muted); }
+
+/* ---------- 🏦 Pluggy (pluggy.js) ---------- */
+.pluggy-itens { display: grid; gap: 6px; }
+.escolhas.pluggy-contas { grid-template-columns: 1fr; }

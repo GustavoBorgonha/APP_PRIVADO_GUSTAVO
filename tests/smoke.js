@@ -1020,6 +1020,67 @@ async function preencherComIA(navegador, url, erros) {
   await ctx.close();
 }
 
+// 🏦 Buscar do banco (Pluggy): a ponte é simulada; as transações entram na triagem como um extrato.
+async function buscarDoBanco(navegador, url, erros) {
+  console.log('Buscar do banco (Pluggy simulada)');
+  const PONTE = 'https://script.google.com/macros/s/TESTE/exec';
+  const pedidos = [];
+  const ctx = await navegador.newContext();
+  await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = { apiKey: "teste" };' }));
+  await ctx.route('**/planilha-config.js', r => r.fulfill({ contentType: 'text/javascript', body: `window.PLANILHA_CIDADES = { url: '${PONTE}', id: 'abc' };` }));
+  await ctx.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({
+    contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: FIREBASE_FALSO[r.request().url().split('/').pop()] }));
+  await ctx.route(PONTE, r => {
+    const pedido = JSON.parse(r.request().postData()); pedidos.push(pedido);
+    let corpo = { ok: true, cidades: [] };
+    if (pedido.acao === 'pluggy' && pedido.tipo === 'contas') corpo = { ok: true,
+      itens: [{ id: 'it1', conector: 'MeuPluggy', status: 'UPDATED', atualizado: '2026-11-30T10:00:00Z', erro: '' }],
+      contas: [{ id: 'acc1', itemId: 'it1', tipo: 'BANK', subtipo: 'CHECKING_ACCOUNT', nome: 'Conta Inter', apelido: '', numero: '123-4', saldo: 950, dono: 'MARIA TESTE' },
+        { id: 'acc2', itemId: 'it1', tipo: 'CREDIT', subtipo: 'CREDIT_CARD', nome: 'Cartão Nubank', apelido: '', numero: '', saldo: 500, dono: '' }] };
+    if (pedido.acao === 'pluggy' && pedido.tipo === 'transacoes') corpo = { ok: true, transacoes: [
+      { id: 'tx1', data: '2026-11-28T15:30:00.000Z', desc: 'PIX ENVIADO', raw: 'PIX ENVIADO', tipo: 'DEBIT', valor: -50, saldo: 950, status: 'POSTED', metodo: 'PIX', recebedor: 'JOAO DA SILVA', docRecebedor: '123.456.789-00' },
+      { id: 'tx2', data: '2026-11-29T00:00:00.000Z', desc: 'SALARIO EMPRESA X', raw: '', tipo: 'CREDIT', valor: 3000, saldo: 1000, status: 'POSTED' },
+      { id: 'tx3', data: '2026-11-30T00:00:00.000Z', desc: 'COMPRA PENDENTE', raw: '', tipo: 'DEBIT', valor: -10, status: 'PENDING' }] };
+    r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(corpo) });
+  });
+  const p = await ctx.newPage();
+  p.on('pageerror', e => erros.push('Pluggy: ' + e.message));
+  const alertas = []; p.on('dialog', d => { alertas.push(d.message()); d.accept(); });
+  await p.addInitScript(() => { window.__email = 'ok@gmail.com'; });
+  await p.goto(url);
+  await p.click('text=Entrar com Google');
+  await p.waitForSelector('text=Olá, Maria');
+  await p.click('.nav >> text=Extratos');
+  await p.click('.topo [data-a=pluggyBuscar]');
+  await p.waitForSelector('#pluggy-form');
+  confere(await p.locator('#pluggy-form input[name=conta]').count() === 2 && await p.isVisible('#pluggy-form >> text=MeuPluggy'), 'lista as contas da Pluggy e quando a conexão foi atualizada');
+  confere(await p.inputValue('#pluggy-form [name=banco]') === 'Inter' && await p.inputValue('#pluggy-form [name=titular]') === 'Maria' &&
+    await p.inputValue('#pluggy-form [name=de]') === await p.evaluate(() => somaDias(hoje(), -30)), 'sugere banco pelo nome da conta, titular e os últimos 30 dias');
+  await p.click('#modal button.pri');
+  await p.waitForFunction(() => ui.triagem && ui.triagem.arquivo.startsWith('Pluggy'));
+  const tri = await p.evaluate(() => ui.triagem);
+  const pix = tri.itens.find(i => i.origem === 'pluggy:tx1'), sal = tri.itens.find(i => i.origem === 'pluggy:tx2');
+  confere(pedidos.some(x => x.acao === 'pluggy' && x.tipo === 'transacoes' && x.conta === 'acc1' && x.token === 'token-teste'), 'pede as transações da conta escolhida, com o login');
+  confere(tri.itens.length === 2 && tri.banco === 'Inter' && tri.meio === 'debito' && tri.titular === 'Maria' && tri.meta.saldoFinal === 950,
+    'transações efetivadas vão para a triagem (pendentes ficam de fora), com banco, titular e saldo da conta');
+  confere(pix && pix.tipo === 'despesa' && pix.valor === 50 && pix.data === '2026-11-28' && pix.hora === '12:30' && /^Pix: Joao/i.test(pix.desc) && pix.saldoBanco === 950,
+    'Pix vira "Pix: Fulano", com dia e hora de Brasília e o saldo do banco');
+  confere(sal && sal.tipo === 'receita' && sal.data === '2026-11-29', 'entrada vira receita; data sem horário fica no mesmo dia');
+  for (let i = 0; i < 30 && !alertas.some(a => a.includes('pendente')); i++) await p.waitForTimeout(100);
+  confere(alertas.some(a => a.includes('pendente')), 'avisa que as pendentes ficaram de fora');
+  // Buscar de novo: o que já foi lançado aparece como duplicado.
+  await p.evaluate(() => { db.lancamentos.push({ id: 'l-pix', tipo: 'despesa', desc: 'Pix: Joao', categoria: 'Outros', valor: 50, data: '2026-11-28', origem: 'pluggy:tx1' }); salvar(); });
+  await p.click('.nav >> text=Extratos');
+  await p.click('.topo [data-a=pluggyBuscar]');
+  await p.waitForSelector('#pluggy-form');
+  confere(await p.isVisible('#pluggy-form >> text=buscado até') && await p.inputValue('#pluggy-form [name=de]') === await p.evaluate(() => somaDias(hoje(), -5)),
+    'lembra até quando já buscou e continua dali (com folga de 5 dias)');
+  await p.click('#modal button.pri');
+  await p.waitForFunction(() => ui.triagem && ui.triagem.itens.some(i => i.origem === 'pluggy:tx1' && i.estado === 'duplicado'));
+  confere(true, 'buscar de novo não duplica o que já foi lançado');
+  await ctx.close();
+}
+
 (async () => {
   await new Promise(ok => servidor.listen(0, '127.0.0.1', ok));
   const url = `http://127.0.0.1:${servidor.address().port}/`;
@@ -1038,6 +1099,7 @@ async function preencherComIA(navegador, url, erros) {
     await modelosCategoria(navegador, url, erros);
     await cotacoesFornecedores(navegador, url, erros);
     await preencherComIA(navegador, url, erros);
+    await buscarDoBanco(navegador, url, erros);
     if (erros.length) throw new Error('Erros de JavaScript na página:\n' + erros.join('\n'));
     console.log('\nTudo certo ✅');
   } catch (e) {

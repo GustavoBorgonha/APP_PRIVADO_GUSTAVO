@@ -143,6 +143,16 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   por item ("✨ 1 de 3"); salvar chama `pre._ia.depois()` para abrir a próxima. Nada é salvo sem o usuário confirmar.
   Alvos: `auto` (faixa do Início: lançamentos e tarefas), `lancamento` (Finanças), `tarefa` (Agenda),
   `fornecedor:<id>` (tela da cotação). Só aparece com login e ponte configurada (`iaPronta`).
+- `pluggy.js` — **🏦 Buscar do banco** (Pluggy / Open Finance, conector MeuPluggy, uso pessoal grátis). A ponte (`acao: 'pluggy'`,
+  `tipo: 'contas' | 'transacoes'`; `PLUGGY_CLIENT_ID`/`PLUGGY_CLIENT_SECRET`/`PLUGGY_ITENS` no `Codigo.gs`) faz `POST /auth` →
+  apiKey (cache 1 h, header `X-API-KEY`), `GET /items/{id}`, `GET /accounts?itemId=` e `GET /v2/transactions?accountId=&dateFrom=&dateTo=`
+  (cursor `next`/`after`); listar itens sem saber o ID é só de plano pago, por isso os Item IDs ficam no Apps Script.
+  `modalPluggy`/`formPluggy`: escolhe a conta, banco/titular (lembrados por conta em `apg-pluggy`, com `ate` = até quando já
+  buscou; próxima busca começa 5 dias antes) e período. `itemDaPluggy` converte cada transação no formato do OFX/CSV
+  (`origem: 'pluggy:<id>'`, tipo por DEBIT/CREDIT, dia/hora em Brasília — meia-noite UTC = data sem hora —, memo no formato do Inter
+  para virar "Pix: Fulano"/loja, CPF/CNPJ da outra parte no `bruto`, `saldoBanco` em conta BANK, parcela "(2/10)" na descrição)
+  e tudo passa por `Extrato.preparar` → `ui.triagem` (mesmo fluxo de confirmação e duplicados). Pendentes (PENDING) ficam de fora.
+  Referência da API: pacote npm `pluggy-sdk` (o site docs.pluggy.ai não abre da sessão na nuvem).
 - `cidades.js` + `planilha-config.js` — tela "Cidades de SC" (aba interna `cidades`, entrada pelo cartão em
   Planos), espelho da planilha do Google "Cidades_SC_visitadas" (aba Cidades). A planilha é a fonte: o app
   fala com ela por uma ponte em Apps Script (`apps-script/Codigo.gs`, publicada como App da Web; a URL vai em
