@@ -145,11 +145,11 @@ function lerArquivo(accept) {
 }
 
 /* ---------- dados ---------- */
-function vazio() { return { versao: 1, lancamentos: [], planos: [], categorias: [], agendados: [], tarefas: [], pessoas: [], cotacoes: [] }; }
+function vazio() { return { versao: 1, lancamentos: [], planos: [], categorias: [], agendados: [], tarefas: [], pessoas: [], cotacoes: [], compras: [] }; }
 function carregar() {
   try {
     const d = JSON.parse(localStorage.getItem(CHAVE));
-    if (d && Array.isArray(d.lancamentos) && Array.isArray(d.planos)) { if (!Array.isArray(d.categorias)) d.categorias = []; if (!Array.isArray(d.agendados)) d.agendados = []; if (!Array.isArray(d.tarefas)) d.tarefas = []; if (!Array.isArray(d.pessoas)) d.pessoas = []; if (!Array.isArray(d.cotacoes)) d.cotacoes = []; return d; }
+    if (d && Array.isArray(d.lancamentos) && Array.isArray(d.planos)) { if (!Array.isArray(d.categorias)) d.categorias = []; if (!Array.isArray(d.agendados)) d.agendados = []; if (!Array.isArray(d.tarefas)) d.tarefas = []; if (!Array.isArray(d.pessoas)) d.pessoas = []; if (!Array.isArray(d.cotacoes)) d.cotacoes = []; if (!Array.isArray(d.compras)) d.compras = []; return d; }
   } catch (e) { /* sem dados */ }
   return vazio();
 }
@@ -266,9 +266,9 @@ function render() {
   if (App.modo === 'carregando') { $('#app').innerHTML = `<div class="carregando">${panda()}Carregando seus dados…</div>`; return; }
   if (App.modo === 'login') { $('#app').innerHTML = vLogin(); return; }
   const abaMenu = ['categorias', 'revisao', 'contas', 'agenda'].includes(ui.aba) ? 'financas' : ['cidades', 'cotacoes'].includes(ui.aba) ? 'planos'
-    : ['extratos', 'dados'].includes(ui.aba) ? 'mais' : ui.aba;
+    : ['extratos', 'dados'].includes(ui.aba) ? 'mais' : ui.aba === 'compras' ? 'calendario' : ui.aba;
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('ativo', b.dataset.v === abaMenu));
-  const views = { mais: vMais, inicio: vInicio, financas: vFinancas, extratos: vExtratos, planos: vPlanos, dados: vDados, categorias: vCategorias, cidades: vCidades, revisao: vRevisao, contas: vContas, agenda: vAgenda, calendario: vCalendario, cotacoes: vCotacoes };
+  const views = { mais: vMais, inicio: vInicio, financas: vFinancas, extratos: vExtratos, planos: vPlanos, dados: vDados, categorias: vCategorias, cidades: vCidades, revisao: vRevisao, contas: vContas, agenda: vAgenda, calendario: vCalendario, cotacoes: vCotacoes, compras: vCompras };
   const tela = ui.aba + '|' + (ui.aba === 'planos' ? ui.plano || '' : ui.aba === 'extratos' && ui.naTriagem ? 'triagem' : ui.aba === 'extratos' ? ui.lote || '' : '');
   const trocou = tela !== render.tela; render.tela = tela;
   const app = $('#app');
@@ -395,6 +395,9 @@ function cartaoCompromissos() {
   (typeof minhasPendencias === 'function' ? minhasPendencias() : []).forEach(o => itens.push(linha('📅', esc(o.t.titulo), quandoTarefa(o.t, o.data), 'aba', 'calendario')));
   ocorrencias(somaDias(hoje(), 7)).filter(o => o.estado === 'pendente' && o.data >= hoje()).forEach(o =>
     itens.push(linha(o.a.tipo === 'receita' ? '💰' : '🗓️', `${esc(o.a.desc)} · ${din(o.a.valor)}`, rotuloVencimento(o.data), 'aba', 'agenda')));
+  const naLista = (db.compras || []).filter(p => p.naLista).length, sugCompras = sugestoesCompras().length;
+  if (naLista || sugCompras) itens.push(linha('🛒', naLista ? `Lista de compras · ${naLista} ${naLista === 1 ? 'item' : 'itens'}` : 'Lista de compras',
+    sugCompras ? `${sugCompras} sugest${sugCompras === 1 ? 'ão' : 'ões'} pelo histórico` : 'Toque para ver', 'aba', 'compras'));
   const mostrar = itens.slice(0, 6);
   return `<section class="card comp-card">
     <div class="topo secao"><h2>Próximos compromissos</h2>${itens.length > 6 ? `<span class="muted small">+${itens.length - 6}</span>` : ''}</div>
@@ -418,6 +421,7 @@ function vMais() {
         ${item('categorias', '🏷️', 'Categorias', 'Criar, editar e escolher ícones')}
       </section>
       <section class="card mais-lista"><h2>Planejamento</h2>
+        ${item('compras', '🛒', 'Lista de compras', 'Com sugestões pelo que vocês costumam comprar')}
         ${item('cotacoes', '🧮', 'Cotações', 'Comparar orçamentos de fornecedores')}
         ${item('cidades', '🗺️', 'Cidades de SC', 'Mapa das cidades visitadas')}
       </section>
@@ -1595,7 +1599,7 @@ ${usados.length === 1 ? 'O lançamento que usa' : `Os ${usados.length} lançamen
   },
 };
 
-Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes, acoesIA, acoesPluggy, acoesChat);
+Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes, acoesIA, acoesPluggy, acoesChat, acoesCompras);
 
 document.addEventListener('click', e => {
   // Fecha o menu "⋯ Mais" ao clicar fora dele.
@@ -1632,6 +1636,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('change', e => {
   const el = e.target, c = el.dataset.c; if (!c) return;
   if (mudouConfigBanco(el)) { render(); return; }
+  if (mudouCompra(el)) { salvar(); render(); return; }
   const p = el.dataset.p && plano(el.dataset.p);
   if (c === 'mes' && el.value) ui.mes = el.value;
   else if (c === 'filtro') ui.filtro = el.value;
@@ -1685,6 +1690,7 @@ document.addEventListener('submit', e => {
   const d = Object.fromEntries(new FormData(f));
   if (tipo === 'modal') { if (aoSalvarModal?.(d) !== false) fecharModal(); else return; }
   else if (tipo === 'revisaoInicio') { if (!iniciarRevisao(d)) return; }
+  else if (tipo === 'compra') { if (!adicionarCompras(d.texto)) return; }
   else {
     const p = plano(f.dataset.p);
     if (tipo === 'addItem') p.itens.push({ id: uid(), desc: d.desc.trim(), previsto: parseValor(d.previsto), pago: 0 });
@@ -1712,7 +1718,7 @@ App.carregando = () => {
 // Triagem vinda da nuvem (de qualquer aparelho).
 /* Coleções "extras" da nuvem (categorias, agendados): chegam por conta própria e, se as regras do
    Firebase ainda não as aceitarem, ficam salvas neste aparelho até a regra existir. */
-const EXTRAS = { categorias: 'apg-categorias', agendados: 'apg-agendados', tarefas: 'apg-tarefas', pessoas: 'apg-pessoas', cotacoes: 'apg-cotacoes' };
+const EXTRAS = { categorias: 'apg-categorias', agendados: 'apg-agendados', tarefas: 'apg-tarefas', pessoas: 'apg-pessoas', cotacoes: 'apg-cotacoes', compras: 'apg-compras' };
 App.semNuvem = {}; App.extrasPendentes = {};
 App.receberExtra = (c, docs) => {
   db[c] = docs;
@@ -1790,6 +1796,7 @@ App.receber = (colecao, docs, pronto) => {
       if (!(db.tarefas || []).length) db.tarefas = local.tarefas || [];
       if (!(db.pessoas || []).length) db.pessoas = local.pessoas || [];
       if (!(db.cotacoes || []).length) db.cotacoes = local.cotacoes || [];
+      if (!(db.compras || []).length) db.compras = local.compras || [];
       salvar();
     }
     enviarExtrasPendentes();

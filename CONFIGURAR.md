@@ -64,6 +64,8 @@ Sempre que o arquivo [`firestore.rules`](firestore.rules) mudar, cole a versão 
 - Novembro/2026: entraram as regras `tarefas` e `pessoas` (calendário). Sem elas, o calendário
   fica salvo só no aparelho onde foi usado.
 - Novembro/2026: entrou a regra `cotacoes`. Sem ela, as cotações ficam salvas só no aparelho.
+- Novembro/2026: entrou a regra `compras` (lista de compras). Sem ela, a lista fica salva só no aparelho
+  e o outro celular não vê.
 
 ## Avisos no Telegram do calendário
 

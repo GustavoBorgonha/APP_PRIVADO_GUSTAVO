@@ -29,8 +29,8 @@ const FIREBASE_FALSO = {
   'firebase-firestore.js': `
     // Banco em memória. window.__seed permite começar com dados de "outro aparelho".
     const seed = window.__seed || {};
-    const store = { lancamentos: new Map(seed.lancamentos || []), planos: new Map(seed.planos || []), triagens: new Map(seed.triagens || []), categorias: new Map(seed.categorias || []), agendados: new Map(seed.agendados || []), tarefas: new Map(seed.tarefas || []), pessoas: new Map(seed.pessoas || []), cotacoes: new Map(seed.cotacoes || []) };
-    const subs = { lancamentos: [], planos: [], triagens: [], categorias: [], agendados: [], tarefas: [], pessoas: [], cotacoes: [] }, docSubs = []; window.__store = store;
+    const store = { lancamentos: new Map(seed.lancamentos || []), planos: new Map(seed.planos || []), triagens: new Map(seed.triagens || []), categorias: new Map(seed.categorias || []), agendados: new Map(seed.agendados || []), tarefas: new Map(seed.tarefas || []), pessoas: new Map(seed.pessoas || []), cotacoes: new Map(seed.cotacoes || []), compras: new Map(seed.compras || []) };
+    const subs = { lancamentos: [], planos: [], triagens: [], categorias: [], agendados: [], tarefas: [], pessoas: [], cotacoes: [], compras: [] }, docSubs = []; window.__store = store;
     window.__exportar = () => JSON.stringify(Object.fromEntries(Object.entries(store).map(([c, m]) => [c, [...m]])));
     export const initializeFirestore = () => ({}); export const persistentLocalCache = () => ({}); export const persistentMultipleTabManager = () => ({});
     export const collection = (f, c) => c; export const doc = (f, c, id) => ({ c, id });
@@ -46,7 +46,7 @@ const FIREBASE_FALSO = {
     export const deleteDoc = async r => { if (window.__semRegraTriagem) throw { code: 'permission-denied', message: 'negado' }; store[r.c].delete(r.id); setTimeout(emitDocs, 0); };
     export const writeBatch = () => { const ops = []; return {
       set: (r, d) => ops.push(() => store[r.c].set(r.id, d)), delete: r => ops.push(() => store[r.c].delete(r.id)),
-      commit: async () => { ops.forEach(o => o()); setTimeout(() => { emit('lancamentos'); emit('planos'); emit('categorias'); emit('agendados'); emit('tarefas'); emit('pessoas'); emit('cotacoes'); }, 0); } }; };`,
+      commit: async () => { ops.forEach(o => o()); setTimeout(() => { emit('lancamentos'); emit('planos'); emit('categorias'); emit('agendados'); emit('tarefas'); emit('pessoas'); emit('cotacoes'); emit('compras'); }, 0); } }; };`,
 };
 
 // Escolhe uma categoria no seletor (botão que abre a lista com ícones).
@@ -959,7 +959,8 @@ async function preencherComIA(navegador, url, erros) {
     if (pedido.acao === 'tarefas') corpo = { ok: true, enviados: 0, falhas: [] };
     if (pedido.acao === 'ia') {
       let resp;
-      if (/VOCÊ É O ASSISTENTE/.test(pedido.instrucao)) resp = /Mensagem agora: quanto/.test(pedido.texto) ? { resposta: 'Você gastou R$ 15,00 em Transporte.', lancamentos: [], tarefas: [] }
+      if (/VOCÊ É O ASSISTENTE/.test(pedido.instrucao) && /Mensagem agora: coloca/.test(pedido.texto)) resp = { resposta: 'Coloquei na lista:', lancamentos: [], tarefas: [], compras: ['2 leite', 'pão'] };
+      else if (/VOCÊ É O ASSISTENTE/.test(pedido.instrucao)) resp = /Mensagem agora: quanto/.test(pedido.texto) ? { resposta: 'Você gastou R$ 15,00 em Transporte.', lancamentos: [], tarefas: [] }
         : { resposta: 'Anotei, confere:', lancamentos: [{ tipo: 'despesa', valor: 30, desc: 'Cinema', categoria: 'Lazer', data: '2026-11-29' }], tarefas: [] };
       else if (/sem chave/.test(pedido.texto)) corpo = { ok: false, erro: 'Falta colar a chave do Gemini em GEMINI_KEY no Apps Script.' };
       else if (/ORÇAMENTO DE FORNECEDOR/.test(pedido.instrucao)) resp = { fornecedor: { nome: 'Racun', contato: '@racun', valores: { video: 4900, 'Pré-wedding': null, Inventado: 99 }, dados: { 'serviço': 'Filme 5–8 min + íntegra' }, obs: 'Drone incluso' } };
@@ -994,6 +995,12 @@ async function preencherComIA(navegador, url, erros) {
   await p.waitForFunction(n => db.lancamentos.length === n + 1 && db.lancamentos.some(l => l.desc === 'Cinema' && l.valor === 30 && l.categoria === 'Lazer'), antesChat);
   await p.waitForSelector('.chat-prop >> text=Salvo');
   confere(true, '"Salvar" no chat cria o lançamento');
+  await p.fill('#chat-form input[name=texto]', 'coloca leite e pão na lista');
+  await p.click('.chat-enviar');
+  await p.waitForSelector('.chat-prop >> text=Lista de compras');
+  await p.click('.chat-prop:has-text("Lista de compras") [data-a=chatSalvar]');
+  await p.waitForFunction(() => db.compras.some(x => x.nome === 'Leite' && x.naLista && x.qtd === '2') && db.compras.some(x => x.nome === 'Pão' && x.naLista));
+  confere(true, 'pelo chat dá para pôr itens na lista de compras');
   await p.evaluate(() => { Chat.msgs = []; gravarChat(); render(); });
 
   // Início: dois gastos numa frase → duas janelas para conferir.
@@ -1203,6 +1210,37 @@ async function bancosECartoes(navegador, url, erros) {
   await ctx.close();
 }
 
+// Lista de compras: adicionar vários de uma vez, seções, marcar como comprado e sugestões pelo histórico.
+async function listaDeCompras(navegador, url, erros) {
+  console.log('Lista de compras');
+  const ctx = await navegador.newContext();
+  await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = null;' }));
+  const p = await ctx.newPage();
+  p.on('pageerror', e => erros.push('compras: ' + e.message));
+  p.on('dialog', d => d.accept());
+  await p.goto(url);
+  await p.evaluate(() => { db.compras.push({ id: 'cp-leite', nome: 'Leite', secao: 'Laticínios', qtd: '', naLista: false, compras: [somaDias(hoje(), -21), somaDias(hoje(), -14), somaDias(hoje(), -7)] });
+    salvar(); render(); });
+  await p.click('.nav >> text=Agenda');
+  await p.click('.seg >> text=Compras');
+  await p.waitForSelector('.compra-sug >> text=Leite');
+  confere((await p.textContent('.compra-sug')).includes('toda semana'), 'sugere o que vocês costumam comprar e já está na hora (pelo intervalo entre as compras)');
+  await p.fill('.compra-add input', '2 pão, banana x6, detergente');
+  await p.press('.compra-add input', 'Enter');
+  await p.waitForFunction(() => db.compras.filter(x => x.naLista).length === 3);
+  const cs = await p.evaluate(() => Object.fromEntries(db.compras.map(x => [x.nome, x])));
+  confere(cs['Pão'].qtd === '2' && cs['Pão'].secao === 'Padaria' && cs['Banana'].qtd === '6' && cs['Banana'].secao === 'Hortifrúti' && cs['Detergente'].secao === 'Limpeza',
+    'adiciona vários de uma vez, com quantidade e seção do mercado');
+  await p.click('[data-a=compraSug][data-v=cp-leite]');
+  await p.waitForFunction(() => db.compras.find(x => x.id === 'cp-leite').naLista);
+  await p.click('.compra-item:has-text("Pão") input[type=checkbox]');
+  await p.waitForFunction(() => { const x = db.compras.find(c => c.nome === 'Pão'); return !x.naLista && x.compras.includes(hoje()); });
+  confere(await p.isVisible('text=Comprados hoje (1)'), 'marcar tira da lista e guarda no histórico (dá para desfazer)');
+  await p.click('.nav >> text=Início');
+  confere(await p.isVisible('.comp >> text=Lista de compras · 3 itens'), 'o Início mostra a lista de compras nos compromissos');
+  await ctx.close();
+}
+
 (async () => {
   await new Promise(ok => servidor.listen(0, '127.0.0.1', ok));
   const url = `http://127.0.0.1:${servidor.address().port}/`;
@@ -1223,6 +1261,7 @@ async function bancosECartoes(navegador, url, erros) {
     await preencherComIA(navegador, url, erros);
     await buscarDoBanco(navegador, url, erros);
     await bancosECartoes(navegador, url, erros);
+    await listaDeCompras(navegador, url, erros);
     if (erros.length) throw new Error('Erros de JavaScript na página:\n' + erros.join('\n'));
     console.log('\nTudo certo ✅');
   } catch (e) {

@@ -19,6 +19,7 @@ service cloud.firestore {
     match /tarefas/{id}     { allow read, write: if autorizado(); }   // calendário de tarefas
     match /pessoas/{id}     { allow read, write: if autorizado(); }   // quem usa o calendário
     match /cotacoes/{id}    { allow read, write: if autorizado(); }   // cotações de fornecedores
+    match /compras/{id}     { allow read, write: if autorizado(); }   // lista de compras (um documento por produto)
 
     // Ninguém altera a lista de acesso pelo app.
     match /acesso/{doc} { allow read, write: if false; }

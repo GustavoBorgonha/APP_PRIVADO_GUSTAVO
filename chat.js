@@ -40,7 +40,8 @@ function htmlMsgs() {
 }
 function htmlProposta(p, k, j) {
   const d = p.dados, ref = `${k}|${j}`;
-  const corpo = p.tipo === 'lancamento'
+  const corpo = p.tipo === 'compras' ? `<b>🛒 Lista de compras</b><small>${d.itens.map(esc).join(', ')}</small>`
+    : p.tipo === 'lancamento'
     ? `<span><b>${d.tipo === 'receita' ? '+' : '−'} ${brl(+d.valor || 0)}</b> · ${esc(d.desc || 'Sem descrição')}</span><small>${esc(d.categoria)} · ${fmtData(d.data)}</small>`
     : `<b>📅 ${esc(d.titulo)}</b><small>${fmtData(d.data)}${d.hora ? ' · ' + d.hora : ' · sem hora'}${d.repete && d.repete !== 'nao' ? ' · 🔁' : ''}</small>`;
   const estado = p.estado === 'salva' ? '<span class="chat-ok">✓ Salvo</span>' : p.estado === 'descartada' ? '<span class="muted small">Descartado</span>'
@@ -101,7 +102,8 @@ function instrucaoChat() {
   return instrucaoIA('auto') + `
 
 VOCÊ É O ASSISTENTE DO APP (um panda simpático), numa conversa. Responda SEMPRE no formato
-{"resposta":"texto curto em português, no máximo 4 frases, valores como R$ 1.234,56","lancamentos":[...],"tarefas":[...]}
+{"resposta":"texto curto em português, no máximo 4 frases, valores como R$ 1.234,56","lancamentos":[...],"tarefas":[...],"compras":["itens para a lista de compras, ex.: 2 leite"]}
+- "coloca leite e pão na lista", "preciso comprar…" = "compras" (não é lançamento).
 - Se a mensagem registra algo (gasto, recebimento, compromisso), preencha as listas e, em "resposta", diga em uma frase o que entendeu.
 - Se for pergunta, responda em "resposta" usando SÓ os DADOS abaixo; listas vazias. Se os dados não bastarem, diga o que falta.
 - Não invente números. Conversa anterior serve só de contexto.
@@ -124,7 +126,8 @@ async function enviarChat(texto) {
     const r = lerRespostaIA(j.resposta);
     const fila = montarFilaIA('auto', null, r);
     Chat.msgs.push({ de: 'ia', texto: String(r.resposta || r.aviso || (fila.length ? 'Confere se está certo:' : 'Não entendi. Pode escrever de outro jeito?')),
-      propostas: fila.map(x => ({ tipo: x.tipo, dados: x.dados, estado: 'aberta' })) });
+      propostas: fila.map(x => ({ tipo: x.tipo, dados: x.dados, estado: 'aberta' }))
+        .concat(Array.isArray(r.compras) && r.compras.length ? [{ tipo: 'compras', dados: { itens: r.compras.map(String).filter(Boolean).slice(0, 30) }, estado: 'aberta' }] : []) });
   } catch (e) {
     Chat.msgs.push({ de: 'ia', erro: true, texto: /fetch|network|load failed|abort/i.test(e.message) ? 'Sem conexão com a ponte do Google. Tente de novo.' : e.message });
   }
@@ -143,6 +146,7 @@ function salvarProposta(p) {
     reagir(d.tipo === 'receita' ? 'feliz' : 'triste', d.tipo === 'receita' ? 'Oba! Dinheiro entrando! 💰' : 'Anotado! 📝');
     return true;
   }
+  if (p.tipo === 'compras') { adicionarCompras(d.itens.join(', ')); reagir('feliz', 'Anotado na lista! 🛒'); return true; }
   if (!d.data || !d.hora) return false;   // tarefa sem hora: precisa da janela
   const e = eu(), para = d.para || (db.pessoas || []).map(x => x.id);
   const vistos = {}; if (e && para.includes(e.id)) vistos[e.id] = new Date().toISOString();
@@ -153,6 +157,7 @@ function salvarProposta(p) {
   return true;
 }
 function editarProposta(p) {
+  if (p.tipo === 'compras') { adicionarCompras(p.dados.itens.join(', ')); p.estado = 'salva'; gravarChat(); ui.aba = 'compras'; return; }
   const pre = { ...p.dados, _ia: { n: 1, total: 1, depois: () => { p.estado = 'salva'; gravarChat(); } } };
   if (p.tipo === 'lancamento') modalLanc(null, pre.tipo, pre);
   else modalTarefa(null, pre.data, pre);

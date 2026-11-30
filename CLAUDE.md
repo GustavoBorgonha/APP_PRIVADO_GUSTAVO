@@ -11,7 +11,7 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
 - **Login e dados:** Firebase (projeto `projetogustavoapp-88b20`): login Google + Cloud Firestore.
   - Coleções: `lancamentos`, `planos` (dados compartilhados entre os usuários autorizados),
     `triagens` (triagem de extrato em andamento), `categorias` (categorias criadas/editadas),
-    `agendados` (lançamentos futuros), `tarefas`/`pessoas` (calendário), `cotacoes` e
+    `agendados` (lançamentos futuros), `tarefas`/`pessoas` (calendário), `cotacoes`, `compras` e
     `acesso/permitidos` (campo `emails`: lista de quem pode entrar, editada só pelo console).
   - Regras em `firestore.rules`. Se mudarem, o Gustavo precisa colar no console do Firebase
     (aba Regras) — não há deploy automático das regras.
@@ -181,6 +181,13 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   Referência da API: pacote npm `pluggy-sdk` e o README de github.com/pluggyai/meu-pluggy (docs.pluggy.ai não abre da sessão na nuvem).
 - `agenda.js` também sugere **contas que se repetem** (`sugestoesRecorrentes`/`cartaoRecorrentes`: 1x por mês, valor ±15%, ≥ 3 dos últimos
   6 meses, ainda ativas, não agendadas; "✕" guarda em `apg-recorrentes-ign`).
+- `compras.js` — **🛒 Lista de compras** (aba interna `compras`, segunda aba da Agenda: `abasAgenda` "📅 Calendário | 🛒 Compras";
+  também em Mais e nos compromissos do Início). `db.compras` (coleção `compras`, em `EXTRAS`, cópia `apg-compras`): **um documento por
+  produto**, guardado para sempre: { nome, secao, qtd, naLista, compras: [dias em que foi comprado, até 60] }. Adicionar vários de uma vez
+  ("2 leite, pão, banana x6" → `lerItensCompra`; seção do mercado adivinhada por `SECOES`); marcar (`data-c="compraFeita"`) tira da lista
+  e registra o dia (desfazer no mesmo dia). Sugestões sem IA (`sugestoesCompras`/`ritmoProduto`): intervalo médio entre as compras de cada
+  produto; aparece quando a próxima "vence" em até 2 dias. Mostra o gasto médio semanal na categoria Mercado (8 semanas). O chat aceita
+  `"compras": [...]` ("coloca leite e pão na lista") → proposta "🛒 Lista de compras".
 - `cidades.js` + `planilha-config.js` — tela "Cidades de SC" (aba interna `cidades`, entrada pelo cartão em
   Planos), espelho da planilha do Google "Cidades_SC_visitadas" (aba Cidades). A planilha é a fonte: o app
   fala com ela por uma ponte em Apps Script (`apps-script/Codigo.gs`, publicada como App da Web; a URL vai em
