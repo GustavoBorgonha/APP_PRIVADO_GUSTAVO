@@ -89,3 +89,21 @@ Telegram que é só seu (gratuito e oficial).
 
 Como funciona: quando alguém cria uma tarefa para o outro, chega uma mensagem na hora. Enquanto a
 pessoa não tocar em **👀 Vi**, todo dia às 8h chega um resumo com o que falta ver (e o que é para hoje).
+
+## ✨ IA (Google Gemini) para preencher os campos
+
+Os botões **✨ Com IA** (Início, Finanças, Agenda e dentro de cada cotação) mandam o que você escreveu,
+falou ou fotografou para o Gemini, pela mesma ponte do Apps Script. A IA só preenche as janelas: você
+confere e salva. A chave fica só no Apps Script (o site não vê).
+
+1. **Criar a chave (grátis):** entre em https://aistudio.google.com/apikey com a sua conta Google →
+   **Create API key** (Criar chave de API). Copie a chave (começa com `AIza…`). É senha: não mande para ninguém.
+   Não ative cobrança (billing) nesse projeto: assim ele fica só no limite grátis e, se passar, a IA só recusa.
+2. **Atualizar a ponte:** cole o código novo de [`apps-script/Codigo.gs`](apps-script/Codigo.gs) no Apps Script,
+   preencha de novo `EMAILS_PERMITIDOS` e `TELEGRAM_TOKEN` e cole a chave em `GEMINI_KEY` (entre as aspas). Salve.
+3. **Testar no editor (opcional):** escolha a função **testarIA** e clique em **Executar**. No registro
+   deve aparecer `"ok":true` com um lançamento de R$ 45,90.
+4. **Publicar a versão nova:** **Implantar → Gerenciar implantações → lápis → Versão: Nova versão → Implantar**.
+
+Privacidade: no plano grátis o Google pode usar o que é enviado para melhorar os produtos dele. O app só
+manda o texto/arquivo daquele pedido, os nomes das categorias e o primeiro nome das pessoas da Agenda.

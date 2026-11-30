@@ -923,6 +923,95 @@ async function cotacoesFornecedores(navegador, url, erros) {
   await ctx.close();
 }
 
+// ✨ Preencher com IA: a ponte (Gemini) é simulada; a IA só preenche as janelas, quem salva é o usuário.
+async function preencherComIA(navegador, url, erros) {
+  console.log('Preencher com IA (Gemini simulado)');
+  const PONTE = 'https://script.google.com/macros/s/TESTE/exec';
+  const pedidos = [];
+  const ctx = await navegador.newContext();
+  await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = { apiKey: "teste" };' }));
+  await ctx.route('**/planilha-config.js', r => r.fulfill({ contentType: 'text/javascript', body: `window.PLANILHA_CIDADES = { url: '${PONTE}', id: 'abc' };` }));
+  await ctx.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({
+    contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: FIREBASE_FALSO[r.request().url().split('/').pop()] }));
+  await ctx.route(PONTE, r => {
+    const pedido = JSON.parse(r.request().postData()); pedidos.push(pedido);
+    let corpo = { ok: true, cidades: [] };
+    if (pedido.acao === 'tarefas') corpo = { ok: true, enviados: 0, falhas: [] };
+    if (pedido.acao === 'ia') {
+      let resp;
+      if (/sem chave/.test(pedido.texto)) corpo = { ok: false, erro: 'Falta colar a chave do Gemini em GEMINI_KEY no Apps Script.' };
+      else if (/ORÇAMENTO DE FORNECEDOR/.test(pedido.instrucao)) resp = { fornecedor: { nome: 'Racun', contato: '@racun', valores: { video: 4900, 'Pré-wedding': null, Inventado: 99 }, dados: { 'serviço': 'Filme 5–8 min + íntegra' }, obs: 'Drone incluso' } };
+      else if (/dentista/.test(pedido.texto)) resp = { tarefas: [{ titulo: 'Dentista', data: '2026-12-04', hora: '14:00', horaFim: '', repete: 'nao', para: ['João'], obs: '' }], lancamentos: [] };
+      else resp = { lancamentos: [{ tipo: 'despesa', valor: 45.9, desc: 'Mercado Bom Preço', categoria: 'mercado', data: '2026-11-29' }, { tipo: 'despesa', valor: '20,00', desc: 'Uber', categoria: 'Categoria que não existe', data: 'ontem' }], tarefas: [] };
+      if (resp) corpo = { ok: true, resposta: '```json\n' + JSON.stringify(resp) + '\n```' };
+    }
+    r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(corpo) });
+  });
+  const p = await ctx.newPage();
+  p.on('pageerror', e => erros.push('IA: ' + e.message));
+  p.on('dialog', d => d.accept());
+  await p.addInitScript(() => { window.__email = 'ok@gmail.com'; });
+  await p.goto(url);
+  await p.click('text=Entrar com Google');
+  await p.waitForSelector('text=Olá, Maria');
+  await p.evaluate(() => { db.pessoas.push({ id: 'pe-maria', nome: 'Maria', email: 'ok@gmail.com' }, { id: 'pe-joao', nome: 'João', email: '' });
+    db.lancamentos.push({ id: 'l-uber', tipo: 'despesa', desc: 'Uber', categoria: 'Transporte', valor: 15, data: '2026-10-01' }); salvar(); render(); });
+
+  // Início: dois gastos numa frase → duas janelas para conferir.
+  await p.click('.ia-faixa');
+  await p.fill('#ia-form [name=texto]', 'gastei 45,90 no mercado ontem e 20 de uber');
+  await p.click('#ia-form button.pri');
+  await p.waitForSelector('#modal h2:has-text("1 de 2")');
+  const ped = pedidos.find(x => x.acao === 'ia');
+  confere(ped.token === 'token-teste' && ped.instrucao.includes('Categorias de despesa') && ped.instrucao.includes('Mercado') && ped.instrucao.includes('Quem está escrevendo é Maria'),
+    'a IA recebe o login, as categorias e quem está escrevendo');
+  confere(await p.inputValue('#modal [name=valor]') === '45.9' && await p.inputValue('#modal [name=desc]') === 'Mercado Bom Preço' &&
+    await p.inputValue('#modal [name=categoria]') === 'Mercado' && await p.inputValue('#modal [name=data]') === '2026-11-29', 'janela do lançamento vem preenchida pela IA');
+  const antes = await p.evaluate(() => db.lancamentos.length);
+  await p.click('#modal button.pri');
+  await p.waitForSelector('#modal h2:has-text("2 de 2")');
+  confere(await p.inputValue('#modal [name=valor]') === '20' && await p.inputValue('#modal [name=categoria]') === 'Transporte',
+    'categoria vem do histórico do app (Uber → Transporte) quando a da IA não existe; data inválida vira hoje');
+  await p.click('#modal button.pri');
+  await p.waitForFunction(n => db.lancamentos.length === n + 2, antes);
+  confere(await p.evaluate(() => !db.lancamentos.some(l => '_ia' in l)), 'salvar cada janela cria o lançamento (sem guardar dados internos da IA)');
+
+  // Erro da ponte aparece na janela, que continua aberta.
+  await p.click('.ia-faixa');
+  await p.fill('#ia-form [name=texto]', 'sem chave');
+  await p.click('#ia-form button.pri');
+  await p.waitForSelector('.ia-status.erro:has-text("GEMINI_KEY")');
+  confere(await p.isVisible('#ia-form'), 'erro da IA aparece na janela sem perder o texto');
+  await p.click('#modal [data-a=fecharModal]');
+
+  // Agenda: tarefa para uma pessoa pelo nome.
+  await p.click('.nav >> text=Agenda');
+  await p.click('[data-a=iaAbrir][data-v=tarefa]');
+  await p.fill('#ia-form [name=texto]', 'dentista sexta às 14h para o João');
+  await p.click('#ia-form button.pri');
+  await p.waitForSelector('#cal-form');
+  confere(await p.inputValue('#cal-form [name=titulo]') === 'Dentista' && await p.inputValue('#cal-form [name=hora]') === '14:00' &&
+    await p.isChecked('#cal-form input[name=para][value=pe-joao]') && !(await p.isChecked('#cal-form input[name=para][value=pe-maria]')), 'tarefa vem preenchida, para a pessoa citada');
+  await p.click('#modal button.pri');
+  await p.waitForFunction(() => (db.tarefas || []).some(t => t.titulo === 'Dentista' && t.data === '2026-12-04' && t.para.join() === 'pe-joao'));
+  confere(true, 'a tarefa da IA é salva depois de conferida');
+
+  // Cotação: fornecedor a partir da mensagem/PDF.
+  await p.evaluate(() => { db.cotacoes.push({ id: 'cv', nome: 'Vídeo', modelo: 'video', componentes: ['Vídeo', 'Pré-wedding', 'Deslocamento'], campos: ['Serviço'], fornecedores: [] });
+    ui.aba = 'cotacoes'; ui.cotacao = 'cv'; salvar(); render(); });
+  await p.click('[data-a=iaAbrir][data-v="fornecedor:cv"]');
+  await p.fill('#ia-form [name=texto]', 'Olá! Pacote cinematográfico R$ 4.900 com drone');
+  await p.click('#ia-form button.pri');
+  await p.waitForSelector('#forn-form');
+  confere(pedidos.filter(x => x.acao === 'ia').pop().instrucao.includes('"Pré-wedding":número ou null'), 'a IA recebe os componentes da cotação');
+  confere(await p.inputValue('#forn-form [name=nome]') === 'Racun' && await p.inputValue('#forn-form [name=v0]') === '4900' && await p.inputValue('#forn-form [name=v1]') === '' &&
+    await p.inputValue('#forn-form [name=c0]') === 'Filme 5–8 min + íntegra', 'fornecedor vem preenchido (chaves sem acento ou maiúscula também valem)');
+  await p.click('#modal button.pri');
+  await p.waitForFunction(() => { const f = cotacao('cv').fornecedores[0]; return f && f.status === 'recebido' && JSON.stringify(f.valores) === '{"Vídeo":4900}' && f.obs === 'Drone incluso'; });
+  confere(true, 'fornecedor da IA entra na cotação como "orçamento recebido"');
+  await ctx.close();
+}
+
 (async () => {
   await new Promise(ok => servidor.listen(0, '127.0.0.1', ok));
   const url = `http://127.0.0.1:${servidor.address().port}/`;
@@ -940,6 +1029,7 @@ async function cotacoesFornecedores(navegador, url, erros) {
     await calendarioTarefas(navegador, url, erros);
     await modelosCategoria(navegador, url, erros);
     await cotacoesFornecedores(navegador, url, erros);
+    await preencherComIA(navegador, url, erros);
     if (erros.length) throw new Error('Erros de JavaScript na página:\n' + erros.join('\n'));
     console.log('\nTudo certo ✅');
   } catch (e) {

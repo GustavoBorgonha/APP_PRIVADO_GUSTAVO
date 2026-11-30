@@ -110,7 +110,7 @@ function vCotacao(c) {
       <div><button class="btn mini voltar" data-a="cotVoltar">${IC.voltar} Cotações</button>
         <h1 style="margin-top:10px">${MODELOS_COT[c.modelo]?.emoji || '🧮'} ${esc(c.nome)}</h1>
         <p class="sub" style="margin:0">${p ? `Plano: <b>${esc(p.nome)}</b>${item ? ' · item "' + esc(item.desc) + '"' : ''}` : 'Sem plano ligado'}</p></div>
-      <div class="acoes"><button class="btn" data-a="cotExportar" data-v="${esc(c.id)}">📤 Exportar</button><button class="btn" data-a="cotEditar" data-v="${esc(c.id)}">Editar</button><button class="btn pri" data-a="cotNovoForn" data-v="${esc(c.id)}">+ Fornecedor</button></div>
+      <div class="acoes"><button class="btn" data-a="cotExportar" data-v="${esc(c.id)}">📤 Exportar</button><button class="btn" data-a="cotEditar" data-v="${esc(c.id)}">Editar</button>${botaoIA('fornecedor:' + c.id, '✨ Com IA')}<button class="btn pri" data-a="cotNovoForn" data-v="${esc(c.id)}">+ Fornecedor</button></div>
     </div>
     <div class="grid">
       <div class="card stat"><div class="rot">Menor total</div><div class="val pos">${r.menor ? din(r.menor.t) : '—'}</div>${r.menor ? `<div class="muted small">${esc(r.menor.f.nome)}</div>` : ''}</div>
@@ -203,12 +203,13 @@ function modalCotacao(c) {
   });
 }
 
-function modalFornecedor(c, f) {
+function modalFornecedor(c, f, pre) {
   const novo = !f;
-  f = f || { nome: '', status: 'contatar', contato: '', valores: {}, dados: {}, nota: 0, obs: '' };
+  f = f || { nome: '', status: 'contatar', contato: '', valores: {}, dados: {}, nota: 0, obs: '', ...(pre || {}) };
   abrirModal(`
-    <h2>${novo ? 'Novo fornecedor' : esc(f.nome)}</h2>
+    <h2>${novo ? 'Novo fornecedor' : esc(f.nome)}${marcaIA(pre)}</h2>
     <form class="form" data-f="modal" id="forn-form">
+      ${aviseIA(pre)}
       <label class="full">Fornecedor<input name="nome" required value="${esc(f.nome)}" placeholder="Nome da empresa ou do profissional"></label>
       <div class="full"><span class="rotulo">Status</span><div class="cot-status-esc">${Object.entries(STATUS_COT).map(([k, s]) =>
         `<label class="escolha"><input type="radio" name="status" value="${k}" ${f.status === k ? 'checked' : ''}><span><b>${s.nome}</b></span></label>`).join('')}</div></div>
@@ -231,6 +232,7 @@ function modalFornecedor(c, f) {
     const virouFechado = novoF.status === 'fechado' && f.status !== 'fechado';
     if (novo) { f = { id: 'fo-' + uid(), ...novoF }; c.fornecedores.push(f); } else Object.assign(f, novoF);
     if (virouFechado) aoFechar(c, f);
+    pre?._ia?.depois();
   });
 }
 

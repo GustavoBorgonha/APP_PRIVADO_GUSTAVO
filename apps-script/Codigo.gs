@@ -1,7 +1,8 @@
 /**
  * Meu Controle — ponte entre o app e o Google:
  *   - planilha "Cidades_SC_visitadas" (aba Cidades);
- *   - avisos no Telegram das tarefas do calendário (robô próprio, criado no @BotFather).
+ *   - avisos no Telegram das tarefas do calendário (robô próprio, criado no @BotFather);
+ *   - "✨ Com IA": manda o texto/foto para o Google Gemini e devolve os campos preenchidos.
  *
  * Como instalar (passo a passo no CONFIGURAR.md):
  *   1. Na planilha: Extensões → Apps Script (ou crie um projeto novo em https://script.google.com).
@@ -11,6 +12,7 @@
  *        Executar como: Eu  ·  Quem pode acessar: Qualquer pessoa
  *   4. Autorize e copie o endereço que termina em /exec.
  *   5. Telegram: crie o robô no @BotFather e cole o código (token) dele em TELEGRAM_TOKEN, aqui embaixo.
+ *   5b. IA: crie a chave grátis em https://aistudio.google.com/apikey e cole em GEMINI_KEY, aqui embaixo.
  *   6. Avisos do calendário: no editor, escolha a função "instalarAvisos" e clique em Executar (1 vez só).
  *      Ela cria o relógio que manda o resumo diário às 8h e reenvia avisos que falharam.
  *   Ao trocar o código: Implantar → Gerenciar implantações → lápis → Versão: "Nova versão" → Implantar
@@ -27,6 +29,11 @@ const FIREBASE_API_KEY = 'AIzaSyCxPbRVCEDeH0dod1imsw5QLFJfKVw7Nis';
 const EMAILS_PERMITIDOS = ['seu-email@gmail.com'];
 // Código (token) do robô do Telegram, que o @BotFather manda ao criar o robô. É senha: não mostre a ninguém.
 const TELEGRAM_TOKEN = 'COLE_AQUI_O_TOKEN_DO_BOTFATHER';
+// Chave da IA (Google Gemini), criada em https://aistudio.google.com/apikey. É senha: não mostre a ninguém.
+// Use sem cobrança ativada no projeto: assim fica só no limite grátis (ao passar do limite, a IA só recusa).
+const GEMINI_KEY = 'COLE_AQUI_A_CHAVE_DO_GEMINI';
+// Modelos em ordem de preferência ("latest" = versão mais nova do Flash; se um estiver no limite, tenta o próximo).
+const GEMINI_MODELOS = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
 const ABA = 'Cidades';
 // A planilha é aberta pelo ID: funciona tanto colado dentro da planilha quanto num projeto novo em script.google.com.
 const PLANILHA_ID = '1pkkeJRWrSxaPUr93GzzqH0mPm-cBv3GuuGqb31PE5Y8';
@@ -44,6 +51,7 @@ function doPost(e) {
     if (pedido.acao === 'tarefas') return resposta(receberTarefas(pedido));
     if (pedido.acao === 'telegram') return resposta(estadoTelegram());
     if (pedido.acao === 'teste') return resposta(testeAviso(pedido.pessoa || {}));
+    if (pedido.acao === 'ia') return resposta(perguntarIA(pedido));
     if (pedido.acao && ['ler', 'salvar'].indexOf(pedido.acao) < 0) return resposta({ ok: false, erro: 'acao-desconhecida' });
     const aba = SpreadsheetApp.openById(PLANILHA_ID).getSheetByName(ABA);
     if (!aba) return resposta({ ok: false, erro: 'aba-nao-encontrada' });
@@ -443,4 +451,48 @@ function testarTelegram() {
   if (!temToken()) { Logger.log('Falta colar o token do @BotFather em TELEGRAM_TOKEN.'); return; }
   PropertiesService.getScriptProperties().deleteProperty('tgBot');
   Logger.log(JSON.stringify(estadoTelegram()));
+}
+
+/* ---------- ✨ IA (Google Gemini) ----------
+   O app manda a instrução (formato esperado, categorias, pessoas), o texto e, se houver, uma foto/PDF em base64.
+   A resposta é o JSON da IA, como texto; o app confere e abre as janelas preenchidas. Nada é guardado aqui. */
+function temChaveIA() { return GEMINI_KEY && GEMINI_KEY.indexOf('COLE_AQUI') < 0; }
+function perguntarIA(p) {
+  if (!temChaveIA()) return { ok: false, erro: 'Falta colar a chave do Gemini em GEMINI_KEY no Apps Script (CONFIGURAR.md).' };
+  const partes = [];
+  if (p.texto) partes.push({ text: String(p.texto).slice(0, 8000) });
+  if (p.arquivo && p.arquivo.dados && /^(image\/|application\/pdf)/.test(p.arquivo.tipo || '')) {
+    partes.push({ inline_data: { mime_type: p.arquivo.tipo, data: p.arquivo.dados } });
+  }
+  if (!partes.length) return { ok: false, erro: 'Escreva algo ou escolha uma foto/PDF.' };
+  const corpo = {
+    system_instruction: { parts: [{ text: String(p.instrucao || '').slice(0, 20000) }] },
+    contents: [{ role: 'user', parts: partes }],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
+  };
+  let ultimo = '';
+  for (let i = 0; i < GEMINI_MODELOS.length; i++) {
+    const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODELOS[i] + ':generateContent', {
+      method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': GEMINI_KEY },
+      payload: JSON.stringify(corpo), muteHttpExceptions: true,
+    });
+    const cod = r.getResponseCode();
+    let j = {}; try { j = JSON.parse(r.getContentText()); } catch (e) { /* resposta sem JSON */ }
+    if (cod === 200) {
+      const cand = (j.candidates || [])[0] || {};
+      const texto = ((cand.content || {}).parts || []).filter(function (x) { return !x.thought; }).map(function (x) { return x.text || ''; }).join('');
+      if (!texto) return { ok: false, erro: 'A IA não respondeu (' + (cand.finishReason || (j.promptFeedback || {}).blockReason || 'resposta vazia') + '). Tente de novo.' };
+      return { ok: true, resposta: texto, modelo: GEMINI_MODELOS[i] };
+    }
+    ultimo = cod + ' ' + String((j.error || {}).message || '').slice(0, 200);
+    if (cod === 400 || cod === 401 || cod === 403) break;   // chave ou pedido errado: outro modelo não resolve
+  }
+  if (/^429/.test(ultimo)) return { ok: false, erro: 'A IA chegou no limite grátis por agora. Espere um minuto (ou até amanhã, se for o limite do dia) e tente de novo.' };
+  if (/^(400|401|403)/.test(ultimo) && /api key|API_KEY|permission/i.test(ultimo)) return { ok: false, erro: 'O Google recusou a chave do Gemini. Confira GEMINI_KEY no Apps Script. (' + ultimo + ')' };
+  return { ok: false, erro: 'O Gemini recusou o pedido: ' + ultimo };
+}
+
+// Para testar no editor: escolha "testarIA" e clique em Executar; o resultado aparece no registro.
+function testarIA() {
+  Logger.log(JSON.stringify(perguntarIA({ instrucao: 'Responda só JSON: {"lancamentos":[{"desc":"","valor":0,"data":"AAAA-MM-DD"}]}', texto: 'gastei 45,90 no mercado hoje' })));
 }

@@ -164,7 +164,7 @@ function vCalendario() {
   return `
     <div class="topo">
       <div><h1>Calendário</h1><p class="sub" style="margin:0">Tarefas do casal, com aviso no Telegram até marcar como vista.</p></div>
-      <div class="acoes"><button class="btn" data-a="calNova" data-v="rotina">🔁 Nova rotina</button><button class="btn pri" data-a="calNova" data-v="${ui.calDia}">+ Nova tarefa</button></div>
+      <div class="acoes">${botaoIA('tarefa')}<button class="btn" data-a="calNova" data-v="rotina">🔁 Nova rotina</button><button class="btn pri" data-a="calNova" data-v="${ui.calDia}">+ Nova tarefa</button></div>
     </div>
     ${aviso}${statusAvisos()}
     ${semPessoas ? `<div class="card"><h2>Primeiro passo: quem usa o calendário</h2>
@@ -231,17 +231,18 @@ function cartaoPessoas(e) {
 const linhaHorario = h => `<div class="cal-hrow"><input type="time" class="mh-ini" value="${esc(h.hora || '')}" aria-label="Início"><span>até</span>
   <input type="time" class="mh-fim" value="${esc(h.horaFim || '')}" aria-label="Fim"><button type="button" class="x" data-delh title="Remover">✕</button></div>`;
 
-function modalTarefa(t, dataInicial) {
+function modalTarefa(t, dataInicial, pre) {
   const nova = !t, e = eu();
   const rotinaNova = dataInicial === 'rotina';
   t = t || { titulo: '', data: rotinaNova ? hoje() : (dataInicial || hoje()), hora: '', horaFim: '', repete: rotinaNova ? 'diaria' : 'nao', dias: [], ate: '',
-    para: (db.pessoas || []).map(p => p.id), obs: '' };
+    para: (db.pessoas || []).map(p => p.id), obs: '', ...(pre || {}) };
   const rep = t.repete || 'nao';
   const op = (v, rot) => `<label class="escolha"><input type="radio" name="repete" value="${v}" ${rep === v ? 'checked' : ''}><span><b>${rot}</b></span></label>`;
   abrirModal(`
-    <h2>${nova ? (rotinaNova ? 'Nova rotina' : 'Nova tarefa') : ehRotina(t) ? 'Editar rotina' : 'Editar tarefa'}</h2>
+    <h2>${nova ? (rotinaNova || ehRotina(t) ? 'Nova rotina' : 'Nova tarefa') : ehRotina(t) ? 'Editar rotina' : 'Editar tarefa'}${marcaIA(pre)}</h2>
     <form class="form" data-f="modal" id="cal-form">
-      ${nova ? `<div class="full cal-exemplos"><span class="rotulo">Exemplos prontos</span>
+      ${aviseIA(pre)}
+      ${nova && !pre ? `<div class="full cal-exemplos"><span class="rotulo">Exemplos prontos</span>
         <button type="button" class="btn mini" data-ex="remedio">💊 Remédio todo dia às 10:30, por 10 anos</button>
         <button type="button" class="btn mini" data-ex="plantas">🪴 Regar as plantas seg e qui, das 18h às 19h</button>
         <button type="button" class="btn mini" data-ex="trabalho">💼 Trabalho seg a sex, 08:00–12:00 e 13:30–18:00</button></div>` : ''}
@@ -297,6 +298,7 @@ function modalTarefa(t, dataInicial) {
       if (mudou) { t.vistos = e && dados.para.includes(e.id) ? { [e.id]: new Date().toISOString() } : {}; t.alterada = new Date().toISOString(); }
     }
     ui.calDia = dados.data; ui.calMes = dados.data.slice(0, 7);
+    pre?._ia?.depois();
   });
   // Repetição mostra/esconde os campos; exemplos e "+N anos" preenchem o formulário.
   const f = $('#cal-form');
@@ -387,9 +389,9 @@ function avisarTarefas(forcar) {
   clearTimeout(envioAvisos);
   envioAvisos = setTimeout(() => enviarAvisos(pac, assin), 1500);
 }
-async function chamarPonte(corpo) {
+async function chamarPonte(corpo, ms = 30000) {
   const token = await App.idToken();
-  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 30000);
+  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), ms);
   try {
     const r = await fetch(cfgCidades().url, { method: 'POST', body: JSON.stringify({ token, ...corpo }), signal: ctrl.signal });
     const j = await r.json();

@@ -134,6 +134,15 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   Aceita também `{ cotacoes: [...] }` (várias). "📤 Exportar" (uma ou todas; `modalExportar`): copiar/compartilhar texto
   em Markdown (`textoCotacao`, opção de pedido para IA no começo), planilha .csv com ; e BOM (`csvCotacoes`) e .json no
   formato do "Colar cotação" (`jsonCotacoes`).
+- `ia.js` — **✨ Preencher com IA** (Google Gemini pela ponte do Apps Script, `acao: 'ia'`; chave em `GEMINI_KEY` no
+  `Codigo.gs`, modelos `GEMINI_MODELOS` com "latest" e troca para o próximo se der limite). `modalIA(alvo)`: texto, 🎤 (Web
+  Speech, quando existe) e foto/PDF (`prepararArquivo`: foto reduzida a 1600 px JPEG; PDF até 7 MB). `instrucaoIA` monta o
+  pedido (hoje, categorias, pessoas e quem escreve, componentes/campos da cotação) e a IA devolve JSON; `montarFilaIA`
+  valida (categoria do histórico `memoriaHistorico` primeiro, depois a da IA, senão "Outros"; pessoas pelo primeiro nome)
+  e `abrirFilaIA` abre `modalLanc`/`modalTarefa`/`modalFornecedor` com o 3º parâmetro `pre` (preenchido), uma janela
+  por item ("✨ 1 de 3"); salvar chama `pre._ia.depois()` para abrir a próxima. Nada é salvo sem o usuário confirmar.
+  Alvos: `auto` (faixa do Início: lançamentos e tarefas), `lancamento` (Finanças), `tarefa` (Agenda),
+  `fornecedor:<id>` (tela da cotação). Só aparece com login e ponte configurada (`iaPronta`).
 - `cidades.js` + `planilha-config.js` — tela "Cidades de SC" (aba interna `cidades`, entrada pelo cartão em
   Planos), espelho da planilha do Google "Cidades_SC_visitadas" (aba Cidades). A planilha é a fonte: o app
   fala com ela por uma ponte em Apps Script (`apps-script/Codigo.gs`, publicada como App da Web; a URL vai em

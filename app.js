@@ -363,6 +363,7 @@ function vInicio() {
       </div>
       ${Panda.html('no-hero')}
     </div>
+    ${faixaIA()}
 
     <div class="atalhos">
       ${atalho('novoLanc', 'receita', IC.receita, 'Receita')}
@@ -434,6 +435,7 @@ function vFinancas() {
     </div>
     <div class="acoes rolavel" style="margin-bottom:18px">
       <button class="btn pri" data-a="novoLanc">+ Lançamento</button>
+      ${botaoIA('lancamento')}
       ${ui.mes !== mesAtual() ? '<button class="btn" data-a="mesHoje">Voltar para este mês</button>' : ''}
       <button class="btn" data-a="copiarMes">Copiar fixos do mês anterior</button>
       <button class="btn" data-a="exportarCSV">Exportar planilha</button>
@@ -1223,13 +1225,15 @@ function imagemParaIcone() {
   });
 }
 
-function modalLanc(l, tipoInicial) {
+function modalLanc(l, tipoInicial, pre) {
   const novo = !l;
-  l = l || { tipo: tipoInicial === 'receita' ? 'receita' : 'despesa', desc: '', categoria: '', valor: '', data: ui.aba === 'financas' && ui.mes !== mesAtual() ? ui.mes + '-01' : hoje(), fixo: false };
+  // pre: campos já preenchidos (pela IA, em ia.js).
+  l = l || { tipo: tipoInicial === 'receita' ? 'receita' : 'despesa', desc: '', categoria: '', valor: '', data: ui.aba === 'financas' && ui.mes !== mesAtual() ? ui.mes + '-01' : hoje(), fixo: false, ...(pre || {}) };
   abrirModal(`
-    <h2>${novo ? 'Novo lançamento' : 'Editar lançamento'}</h2>
+    <h2>${novo ? 'Novo lançamento' : 'Editar lançamento'}${marcaIA(pre)}</h2>
     ${!novo && l.bruto ? `<div class="lanc-orig"><small class="muted">No extrato${l.hora ? ' · ' + l.hora : ''}${rotuloOrigem(l) ? ' · ' + esc(rotuloOrigem(l)) : ''}</small><span>${esc(l.bruto)}</span>${linhaDetalhes(l)}</div>` : ''}
     <form class="form" data-f="modal">
+      ${aviseIA(pre)}
       <label>Tipo<select name="tipo" id="lanc-tipo">
         <option value="despesa" ${l.tipo === 'despesa' ? 'selected' : ''}>Despesa</option>
         <option value="receita" ${l.tipo === 'receita' ? 'selected' : ''}>Receita</option></select></label>
@@ -1247,6 +1251,7 @@ function modalLanc(l, tipoInicial) {
     if (novo && dados.tipo === 'receita') reagir('feliz', 'Oba! Dinheiro entrando! 💰', 'Uhuul, receita nova! 🎉', 'Rico! 🤑🐼');
     else if (novo && dados.valor >= 1000) reagir('bravo', 'Eita! Que gastão! 😤', 'Mil reais?! Hmpf! 😤');
     else if (novo) reagir('triste', 'Lá se vai o dinheirinho… 😢', 'Mais uma despesa… 🥲');
+    pre?._ia?.depois();
   });
   // Trocar o tipo troca a lista de categorias do seletor (mantém a escolhida).
   $('#lanc-tipo').onchange = () => { $('#lanc-cat-caixa').innerHTML = seletorCat('name="categoria" id="lanc-cat"', 'tipo:' + $('#lanc-tipo').value, $('#lanc-cat').value); };
@@ -1538,7 +1543,7 @@ ${usados.length === 1 ? 'O lançamento que usa' : `Os ${usados.length} lançamen
   },
 };
 
-Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes);
+Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes, acoesIA);
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el) return;
