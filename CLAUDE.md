@@ -165,9 +165,14 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   novas desde `pluggyVisto` (`createdAtFrom`) → `pluggyNovas`, fatura vencendo em até 3 dias e limite ≥ 80% (1x/mês), manda no Telegram.
   App: `cacheBancos` (`apg-pluggy-cache`, refaz a cada 30 min ou no 🔄, `carregarBancos`); `cartaoBancos()` no Início (saldo real,
   caixinhas, investimentos, cartões com fatura/limite e "📅 Agendar o pagamento da fatura" → `modalAgenda(null, pre)` com `pluggyConta`,
-  faixa de transações novas → "Buscar todas"). Buscar: uma conta (`buscarPluggy`) ou todas (`buscarTodas`: uma triagem com `varias: true`,
-  cada item com `banco`/`meio`/`titular`/`meta`/`contaRot` próprios — `confirmarItem` usa os do item antes dos da triagem). Banco/titular
-  por conta lembrados em `apg-pluggy` (`ate`; próxima busca começa 5 dias antes); cartão sem banco no nome herda o da conta do mesmo item.
+  faixa de transações novas → "Importar agora"; fica em Finanças, coluna da direita).
+  **Importação automática, sem triagem** (`importarDoBanco`/`agendarImportacao`, chamada por `vInicio`/`vFinancas`): 1x por dia por aparelho
+  (`apg-pluggy-auto` = { dia, n, ligados, pulados, em, erro, desligado }) e no botão "🔄 Atualizar do banco" (`botaoPluggy`). Para cada conta,
+  `transacoesDaConta` (desde `ate` − 5 dias, ou 30 dias) → `Extrato.preparar` → categoria/descrição por `memoriaHistorico` + `ML.sugerir` →
+  `confirmarItem(i, t)` direto (um lote "Banco (automático) · data"; "Cancelar importação" em Extratos desfaz). Sem duplicar: mesma `origem`
+  fica de fora; lançamento à mão (sem origem) com mesmo valor/tipo ±1 dia só recebe a origem do banco (`ligados`); vindo de arquivo
+  (OFX/CSV) com mesmo valor/tipo ±1 dia é pulado. Configurações → "🏦 Banco (Pluggy)" (`cartaoConfigBanco`): liga/desliga e banco/titular
+  de cada conta (`apg-pluggy`, por aparelho; sem nada, adivinha pelo nome da conta e pelo dono).
   `itemDaPluggy`: `origem: 'pluggy:<id>'`, DEBIT/CREDIT, dia/hora em Brasília (meia-noite UTC = data sem hora), memo no formato do Inter
   ("Pix: Fulano"/loja), CPF/CNPJ no `bruto`, `saldoBanco` em BANK, `parcela`/`parcelas` ("(2/10)" na descrição), `catBanco` (categoria da
   Pluggy, mapeada em `CAT_PLUGGY` quando ficou "Outros") e `cnae` — os dois também viram atributos do `ML`. Pendentes ficam de fora.

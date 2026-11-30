@@ -3,7 +3,7 @@
  *   - planilha "Cidades_SC_visitadas" (aba Cidades);
  *   - avisos no Telegram das tarefas do calendário (robô próprio, criado no @BotFather);
  *   - "✨ Com IA": manda o texto/foto para o Google Gemini e devolve os campos preenchidos;
- *   - "🏦 Buscar do banco": lê contas e transações na Pluggy (Open Finance, conector MeuPluggy).
+ *   - "🏦 Banco": lê contas, faturas, investimentos e transações na Pluggy (Open Finance, conector MeuPluggy).
  *
  * Como instalar (passo a passo no CONFIGURAR.md):
  *   1. Na planilha: Extensões → Apps Script (ou crie um projeto novo em https://script.google.com).
@@ -682,7 +682,7 @@ function pluggyDiario(forcar) {
   props.setProperty('pluggyNovas', JSON.stringify(novas)); props.setProperty('pluggyNovasEm', agora.toISOString());
   const total = Object.keys(novas).reduce(function (t, k) { return t + novas[k].n; }, 0);
   const partes = [];
-  if (total) partes.push('🏦 <b>' + total + (total === 1 ? ' transação nova' : ' transações novas') + ' no banco</b> para revisar:\n' + linhas.join('\n') + '\nNo app: Extratos → 🏦 Buscar do banco.');
+  if (total) partes.push('🏦 <b>' + total + (total === 1 ? ' transação nova' : ' transações novas') + ' no banco</b> :\n' + linhas.join('\n') + '\nEntram sozinhas no app quando alguém abrir (Finanças).');
   Array.prototype.push.apply(partes, alertas);
   if (!partes.length || !temToken()) return partes.join('\n\n') || 'Nada novo.';
   const chats = JSON.parse(props.getProperty('tgChats') || '{}');

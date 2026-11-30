@@ -1051,11 +1051,11 @@ async function preencherComIA(navegador, url, erros) {
   await ctx.close();
 }
 
-// 🏦 Buscar do banco (Pluggy): a ponte é simulada; as transações entram na triagem como um extrato.
+// 🏦 Importação automática do banco (Pluggy simulada): 1x por dia, lança direto, sem duplicar.
 async function buscarDoBanco(navegador, url, erros) {
-  console.log('Buscar do banco (Pluggy simulada)');
+  console.log('Importação automática do banco (Pluggy simulada)');
   const PONTE = 'https://script.google.com/macros/s/TESTE/exec';
-  const pedidos = [];
+  const pedidos = []; let extra = [];
   const ctx = await navegador.newContext();
   await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = { apiKey: "teste" };' }));
   await ctx.route('**/planilha-config.js', r => r.fulfill({ contentType: 'text/javascript', body: `window.PLANILHA_CIDADES = { url: '${PONTE}', id: 'abc' };` }));
@@ -1064,14 +1064,13 @@ async function buscarDoBanco(navegador, url, erros) {
   await ctx.route(PONTE, r => {
     const pedido = JSON.parse(r.request().postData()); pedidos.push(pedido);
     let corpo = { ok: true, cidades: [] };
-    if (pedido.acao === 'pluggy' && pedido.tipo === 'contas') corpo = { ok: true,
+    if (pedido.acao === 'pluggy' && pedido.tipo === 'contas') corpo = { ok: true, investimentos: [], novas: {},
       itens: [{ id: 'it1', conector: 'MeuPluggy', status: 'UPDATED', atualizado: '2026-11-30T10:00:00Z', erro: '' }],
-      contas: [{ id: 'acc1', itemId: 'it1', tipo: 'BANK', subtipo: 'CHECKING_ACCOUNT', nome: 'Conta Inter', apelido: '', numero: '123-4', saldo: 950, dono: 'MARIA TESTE' },
-        { id: 'acc2', itemId: 'it1', tipo: 'CREDIT', subtipo: 'CREDIT_CARD', nome: 'Cartão Nubank', apelido: '', numero: '', saldo: 500, dono: '' }] };
+      contas: [{ id: 'acc1', itemId: 'it1', tipo: 'BANK', subtipo: 'CHECKING_ACCOUNT', nome: 'Conta Inter', apelido: '', numero: '123-4', saldo: 950, dono: 'MARIA TESTE', reservas: [] }] };
     if (pedido.acao === 'pluggy' && pedido.tipo === 'transacoes') corpo = { ok: true, transacoes: [
       { id: 'tx1', data: '2026-11-28T15:30:00.000Z', desc: 'PIX ENVIADO', raw: 'PIX ENVIADO', tipo: 'DEBIT', valor: -50, saldo: 950, status: 'POSTED', metodo: 'PIX', recebedor: 'JOAO DA SILVA', docRecebedor: '123.456.789-00' },
       { id: 'tx2', data: '2026-11-29T00:00:00.000Z', desc: 'SALARIO EMPRESA X', raw: '', tipo: 'CREDIT', valor: 3000, saldo: 1000, status: 'POSTED' },
-      { id: 'tx3', data: '2026-11-30T00:00:00.000Z', desc: 'COMPRA PENDENTE', raw: '', tipo: 'DEBIT', valor: -10, status: 'PENDING' }] };
+      { id: 'tx3', data: '2026-11-30T00:00:00.000Z', desc: 'COMPRA PENDENTE', raw: '', tipo: 'DEBIT', valor: -10, status: 'PENDING' }, ...extra] };
     r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(corpo) });
   });
   const p = await ctx.newPage();
@@ -1081,38 +1080,39 @@ async function buscarDoBanco(navegador, url, erros) {
   await p.goto(url);
   await p.click('text=Entrar com Google');
   await p.waitForSelector('text=Olá, Maria');
-  await abrirMais(p, 'extratos');
-  await p.click('.topo [data-a=pluggyBuscar]');
-  await p.waitForSelector('#pluggy-form');
-  confere(await p.locator('#pluggy-form input[name=conta]').count() === 2 && await p.isVisible('#pluggy-form >> text=MeuPluggy'), 'lista as contas da Pluggy e quando a conexão foi atualizada');
-  confere(await p.inputValue('#pluggy-form [name=banco]') === 'Inter' && await p.inputValue('#pluggy-form [name=titular]') === 'Maria' &&
-    await p.inputValue('#pluggy-form [name=de]') === await p.evaluate(() => somaDias(hoje(), -30)), 'sugere banco pelo nome da conta, titular e os últimos 30 dias');
-  await p.click('#modal .modal-acoes button.pri');
-  await p.waitForFunction(() => ui.triagem && ui.triagem.arquivo.startsWith('Pluggy'));
-  const tri = await p.evaluate(() => ui.triagem);
-  const pix = tri.itens.find(i => i.origem === 'pluggy:tx1'), sal = tri.itens.find(i => i.origem === 'pluggy:tx2');
-  confere(pedidos.some(x => x.acao === 'pluggy' && x.tipo === 'transacoes' && x.conta === 'acc1' && x.token === 'token-teste'), 'pede as transações da conta escolhida, com o login');
-  confere(tri.itens.length === 2 && tri.banco === 'Inter' && tri.meio === 'debito' && tri.titular === 'Maria' && tri.meta.saldoFinal === 950,
-    'transações efetivadas vão para a triagem (pendentes ficam de fora), com banco, titular e saldo da conta');
-  confere(pix && pix.tipo === 'despesa' && pix.valor === 50 && pix.data === '2026-11-28' && pix.hora === '12:30' && /^Pix: Joao/i.test(pix.desc) && pix.saldoBanco === 950,
-    'Pix vira "Pix: Fulano", com dia e hora de Brasília e o saldo do banco');
-  confere(sal && sal.tipo === 'receita' && sal.data === '2026-11-29', 'entrada vira receita; data sem horário fica no mesmo dia');
-  for (let i = 0; i < 30 && !alertas.some(a => a.includes('pendente')); i++) await p.waitForTimeout(100);
-  confere(alertas.some(a => a.includes('pendente')), 'avisa que as pendentes ficaram de fora');
-  // Buscar de novo: o que já foi lançado aparece como duplicado.
-  await p.evaluate(() => { db.lancamentos.push({ id: 'l-pix', tipo: 'despesa', desc: 'Pix: Joao', categoria: 'Outros', valor: 50, data: '2026-11-28', origem: 'pluggy:tx1' }); salvar(); });
-  await abrirMais(p, 'extratos');
-  await p.click('.topo [data-a=pluggyBuscar]');
-  await p.waitForSelector('#pluggy-form');
-  confere(await p.isVisible('#pluggy-form >> text=buscado até') && await p.inputValue('#pluggy-form [name=de]') === await p.evaluate(() => somaDias(hoje(), -5)),
-    'lembra até quando já buscou e continua dali (com folga de 5 dias)');
-  await p.click('#modal .modal-acoes button.pri');
-  await p.waitForFunction(() => ui.triagem && ui.triagem.itens.some(i => i.origem === 'pluggy:tx1' && i.estado === 'duplicado'));
-  confere(true, 'buscar de novo não duplica o que já foi lançado');
+  await p.waitForFunction(() => db.lancamentos.filter(l => (l.origem || '').startsWith('pluggy:')).length === 2);
+  const ls = await p.evaluate(() => db.lancamentos.filter(l => (l.origem || '').startsWith('pluggy:')));
+  const pix = ls.find(l => l.origem === 'pluggy:tx1'), sal = ls.find(l => l.origem === 'pluggy:tx2');
+  confere(pedidos.some(x => x.acao === 'pluggy' && x.tipo === 'transacoes' && x.conta === 'acc1' && x.token === 'token-teste'), 'ao abrir o app, busca as transações das contas, com o login');
+  confere(pix && pix.tipo === 'despesa' && pix.valor === 50 && pix.data === '2026-11-28' && pix.hora === '12:30' && /^Pix: Joao/i.test(pix.desc) && pix.saldoBanco === 950 &&
+    pix.banco === 'Inter' && pix.titular === 'Maria' && pix.loteSaldo === 950 && /^Banco \(automático\)/.test(pix.loteArquivo),
+    'lança direto, sem triagem: Pix vira "Pix: Fulano", com dia/hora de Brasília, banco, titular e saldo');
+  confere(sal && sal.tipo === 'receita' && sal.data === '2026-11-29' && !ls.some(l => l.origem === 'pluggy:tx3'), 'entrada vira receita; pendentes ficam de fora');
+  confere(!(await p.evaluate(() => ui.triagem)), 'não abre triagem');
+  const nPedidos = pedidos.filter(x => x.tipo === 'transacoes').length;
+  await p.click('.nav >> text=Finanças'); await p.click('.nav >> text=Início');
+  await p.waitForTimeout(300);
+  confere(pedidos.filter(x => x.tipo === 'transacoes').length === nPedidos, 'automático só 1 vez por dia (cuida dos limites grátis)');
+  // Lançado à mão antes de chegar do banco: só ganha a origem, sem duplicar. Botão "Atualizar do banco" busca na hora.
+  extra = [{ id: 'tx4', data: '2026-11-30T14:00:00.000Z', desc: 'PADARIA', raw: '', tipo: 'DEBIT', valor: -12.5, status: 'POSTED', loja: 'Padaria Pão Bom' }];
+  await p.evaluate(() => { db.lancamentos.push({ id: 'mao', tipo: 'despesa', desc: 'Pão', categoria: 'Alimentação', valor: 12.5, data: '2026-11-30' }); salvar(); });
+  await p.click('.nav >> text=Finanças');
+  await p.click('.fin-acoes [data-a=pluggyImportar]');
+  await p.waitForFunction(() => db.lancamentos.find(l => l.id === 'mao').origem === 'pluggy:tx4');
+  const contagem = await p.evaluate(() => db.lancamentos.filter(l => l.valor === 12.5).length);
+  confere(contagem === 1 && alertas.some(a => a.includes('ligados ao banco')), 'o que você já lançou à mão é ligado ao banco, sem duplicar');
+  confere((await p.evaluate(() => db.lancamentos.filter(l => l.origem === 'pluggy:tx1').length)) === 1, 'buscar de novo não duplica o que já veio do banco');
+  // Configurações: banco/titular de cada conta e liga/desliga.
+  await abrirMais(p, 'dados');
+  await p.waitForSelector('text=Banco (Pluggy)');
+  await p.fill('[data-c=pluggyConta][data-f=titular]', 'Conjunta'); await p.press('[data-c=pluggyConta][data-f=titular]', 'Tab');
+  await p.uncheck('[data-c=pluggyAuto]');
+  const mem = await p.evaluate(() => ({ m: lerMemPluggy(), a: lerAuto() }));
+  confere(mem.m.contas.acc1.titular === 'Conjunta' && mem.a.desligado === true, 'Configurações: escolher de quem é cada conta e desligar o automático');
   await ctx.close();
 }
 
-// Bancos e cartões (Pluggy simulada): retrato das contas no Início, fatura, limite, "buscar todas", parcelas,
+// Bancos e cartões (Pluggy simulada): importação automática, retrato das contas, fatura, limite, parcelas,
 // plano ligado a uma caixinha e contas que se repetem.
 async function bancosECartoes(navegador, url, erros) {
   console.log('Bancos, cartões, parcelas e recorrentes (Pluggy simulada)');
@@ -1149,16 +1149,23 @@ async function bancosECartoes(navegador, url, erros) {
   await p.addInitScript(() => { window.__email = 'ok@gmail.com'; });
   await p.goto(url);
   await p.click('text=Entrar com Google');
-  await p.waitForSelector('.comp >> text=3 transações novas');
-  confere(await p.isVisible('.comp >> text=Fatura GOLD'), 'Início lista a fatura que vence logo e as transações novas nos compromissos');
+  // Ao abrir, importa sozinho (sem triagem): lançamentos já entram nas finanças.
+  await p.waitForFunction(() => db.lancamentos.some(l => l.origem === 'pluggy:b1') && db.lancamentos.some(l => l.origem === 'pluggy:c1'));
+  const merc = await p.evaluate(() => db.lancamentos.find(l => l.origem === 'pluggy:b1')), sap = await p.evaluate(() => db.lancamentos.find(l => l.origem === 'pluggy:c1'));
+  confere(merc.banco === 'Inter' && merc.meio === 'debito' && sap.banco === 'Inter' && sap.meio === 'credito' && sap.titular === 'Maria' && sap.contaPluggy === 'acc2',
+    'importa sozinho ao abrir, cada lançamento com seu banco/tipo/titular (cartão sem banco no nome herda o da conta)');
+  confere(merc.categoria === 'Mercado' && merc.catBanco === 'Groceries', 'sem histórico, usa a categoria que o banco deu');
+  confere(sap.desc.includes('(2/5)') && sap.parcela === 2 && sap.parcelas === 5, 'parcela do cartão vem na descrição e guardada');
+  confere(pedidos.filter(x => x.tipo === 'transacoes').every(x => x.marcar === true), 'avisa a ponte que buscou até hoje (o aviso diário recomeça dali)');
+  await p.waitForSelector('.comp >> text=2 lançamentos do banco hoje');
+  confere(await p.isVisible('.comp >> text=Fatura GOLD'), 'Início mostra o que entrou do banco e a fatura que vence logo');
   await p.click('.nav >> text=Finanças');
   await p.waitForSelector('.pl-bancos');
   const card = (await p.textContent('.pl-bancos')).replace(/\s/g, ' ');
   confere(card.includes('BANCO INTER') && card.includes('904,53') && card.includes('Casamento') && card.includes('Investimentos') && card.includes('1.404,53'),
-    'Início mostra saldo real, caixinha e total nos bancos (conta + investimentos)');
+    'mostra saldo real, caixinha e total nos bancos (conta + investimentos)');
   confere(card.includes('GOLD') && card.includes('1.234,56') && card.includes('91% do limite') && await p.locator('.pl-barra.alto').count() === 1,
     'cartão mostra a fatura, o vencimento e o limite usado (alerta acima de 80%)');
-  confere(card.includes('3 transações novas'), 'avisa quantas transações novas chegaram no banco');
   // Agendar a fatura.
   await p.click('[data-a=pluggyAgendarFatura]');
   confere(await p.inputValue('#ag-form [name=valor]') === '1234.56' && await p.inputValue('#ag-form [name=inicio]') === dia(5), 'agendar fatura já vem com valor e vencimento');
@@ -1166,20 +1173,6 @@ async function bancosECartoes(navegador, url, erros) {
   await p.waitForFunction(() => (db.agendados || []).some(a => a.pluggyConta === 'acc2' && a.desc === 'Fatura GOLD'));
   await p.waitForSelector('.pl-bancos >> text=Fatura já está nos lançamentos futuros');
   confere(true, 'fatura agendada fica marcada no cartão');
-  // Buscar todas as contas pela faixa de novidades.
-  await p.click('[data-a=pluggyTodas]');
-  await p.waitForFunction(() => ui.triagem && ui.triagem.varias && ui.triagem.itens.length === 2);
-  const tri = await p.evaluate(() => ui.triagem);
-  const merc = tri.itens.find(i => i.origem === 'pluggy:b1'), sap = tri.itens.find(i => i.origem === 'pluggy:c1');
-  confere(merc.banco === 'Inter' && merc.meio === 'debito' && sap.banco === 'Inter' && sap.meio === 'credito' && sap.titular === 'Maria',
-    '"buscar todas" junta as contas numa triagem, cada item com o seu banco/tipo (cartão sem banco no nome herda o da conta)');
-  confere(merc.categoria === 'Mercado' && merc.catBanco === 'Groceries', 'sem histórico, usa a categoria que o banco deu');
-  confere(sap.desc.includes('(2/5)') && sap.parcela === 2 && sap.parcelas === 5, 'parcela do cartão vem na descrição e guardada');
-  confere(pedidos.filter(x => x.tipo === 'transacoes').every(x => x.marcar === true), 'avisa a ponte que buscou até hoje (o aviso diário recomeça dali)');
-  await p.click(`[data-a=triConfirmar][data-v="${sap.id}"]`);
-  await p.waitForFunction(() => db.lancamentos.some(l => l.origem === 'pluggy:c1'));
-  const lanc = await p.evaluate(() => db.lancamentos.find(l => l.origem === 'pluggy:c1'));
-  confere(lanc.banco === 'Inter' && lanc.meio === 'credito' && lanc.titular === 'Maria' && lanc.parcelas === 5 && lanc.contaPluggy === 'acc2', 'confirmar grava banco, tipo, titular e parcela de cada conta');
   // Parcelas que vêm por aí (Finanças).
   await p.click('.nav >> text=Finanças');
   await p.waitForSelector('.pl-parcelas');

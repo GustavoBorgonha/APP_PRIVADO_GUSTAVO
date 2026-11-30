@@ -110,9 +110,10 @@ manda o texto/arquivo daquele pedido, os nomes das categorias e o primeiro nome 
 
 ## 🏦 Buscar do banco (Pluggy / Open Finance)
 
-O botão **🏦 Buscar do banco** (aba Extratos e Finanças) traz as transações direto do banco pela Pluggy,
-pela mesma ponte do Apps Script. Elas entram na **triagem**, igual a um extrato importado: nada é lançado
-sem você confirmar, e o que já foi lançado aparece como duplicado.
+O app **importa sozinho do banco uma vez por dia** (quando alguém abre o app) e lança direto nas Finanças, sem triagem.
+Você só edita se algo vier errado. Também dá para buscar na hora em **Finanças → 🔄 Atualizar do banco**. Não duplica: o que veio
+do banco não entra de novo, e o que você já tinha lançado à mão (mesmo valor e dia) só é ligado ao banco.
+Em **Mais → Configurações → 🏦 Banco (Pluggy)**: ligar/desligar o automático e dizer de que banco e de quem é cada conta.
 
 Uso pessoal (grátis): conector **MeuPluggy**.
 1. Crie a conta em **https://meu.pluggy.ai** e conecte lá os seus bancos (Open Finance).
@@ -128,8 +129,6 @@ Uso pessoal (grátis): conector **MeuPluggy**.
 5. **Testar no editor (opcional):** escolha **testarPluggy** → **Executar**. No registro aparecem as suas contas.
 6. **Publicar:** **Implantar → Gerenciar implantações → lápis → Versão: Nova versão → Implantar**.
 
-No app: **Extratos → 🏦 Buscar do banco** → escolha a conta, confira banco/titular e o período → **Buscar**.
-Ou **⚡ Buscar todas as contas** (uma triagem só, cada conta de onde parou). O app lembra até que dia já buscou em cada conta.
 Transações ainda pendentes no banco ficam de fora até serem efetivadas. Os dados são atualizados pelo Meu Pluggy;
 se uma conexão der erro, reconecte o banco em meu.pluggy.ai.
 

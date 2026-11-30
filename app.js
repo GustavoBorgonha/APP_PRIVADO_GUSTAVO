@@ -341,6 +341,7 @@ function avisoTriagem() {
 
 // Início: só o essencial — saldo do mês, o que precisa de atenção e o chat.
 function vInicio() {
+  agendarImportacao();
   const l = lancMes(mesAtual()).filter(contaNoSaldo);
   const rec = soma(l.filter(x => x.tipo === 'receita'), x => x.valor);
   const des = soma(l.filter(x => x.tipo === 'despesa'), x => x.valor);
@@ -383,7 +384,9 @@ function cartaoCompromissos() {
   if (typeof cacheBancos !== 'undefined' && pluggyPronta()) {
     pedirBancosSeVelho();
     const novas = Object.values(cacheBancos?.novas || {}).reduce((s, x) => s + (x.n || 0), 0);
-    if (novas) itens.push(linha('🏦', `${novas} transaç${novas === 1 ? 'ão nova' : 'ões novas'} no banco`, 'Buscar e conferir', 'pluggyTodas'));
+    const auto = lerAuto();
+    if (novas) itens.push(linha('🏦', `${novas} transaç${novas === 1 ? 'ão nova' : 'ões novas'} no banco`, 'Toque para importar agora', 'pluggyImportar'));
+    else if (auto.dia === hoje() && auto.n) itens.push(linha('🏦', `${auto.n} lançamento${auto.n > 1 ? 's' : ''} do banco hoje`, 'Já estão em Finanças · toque para ver e editar', 'aba', 'financas'));
     (cacheBancos?.contas || []).filter(c => c.tipo === 'CREDIT').forEach(c => {
       const f = faturaAtual(c);
       if (f && f.total && diasEntre(hoje(), f.vencimento) <= 7 && !faturaAgendada(c, f)) itens.push(linha('💳', `Fatura ${esc(nomeContaPl(c))} · ${din(f.total)}`, `vence ${fmtData(f.vencimento)} · toque para agendar`, 'pluggyAgendarFatura', c.id));
@@ -424,6 +427,7 @@ function vMais() {
     </div>`;
 }
 function vFinancas() {
+  agendarImportacao();
   const l = lancMes(ui.mes).sort((a, b) => b.data.localeCompare(a.data));
   const valem = l.filter(contaNoSaldo), tr = l.filter(ehTransf);
   const rec = soma(valem.filter(x => x.tipo === 'receita'), x => x.valor);
@@ -568,8 +572,8 @@ function linhaDetalhes(x) {
 }
 
 // Grava um item da triagem como lançamento (sem perguntas: quem chama já validou).
-function confirmarItem(i) {
-  const t = ui.triagem, desc = String(i.desc || '').trim(), valor = Math.abs(parseValor(i.valor));
+function confirmarItem(i, t = ui.triagem) {
+  const desc = String(i.desc || '').trim(), valor = Math.abs(parseValor(i.valor));
   const l = { id: uid(), tipo: i.tipo, desc, categoria: String(i.categoria || '').trim() || 'Outros', valor, data: i.data, fixo: !!i.fixo,
     // Banco/meio/titular/meta do item valem mais que os da triagem ("Buscar todas as contas" junta várias contas).
     origem: i.origem, banco: i.banco || t.banco, meio: i.meio || t.meio, titular: i.titular || t.titular || '', bruto: i.bruto || '', hora: i.hora || '',
@@ -931,6 +935,7 @@ function vDados() {
         <button class="btn" data-a="sair">Sair</button></div>`
       : `<p class="sub">Modo local: tudo fica salvo neste aparelho/navegador. Faça backups com frequência.</p>`}
     ${cartaoPessoas(eu())}
+    ${cartaoConfigBanco()}
     ${cartaoModelos()}
     ${vSeuPanda()}
         <div class="card"><h2>Categorias</h2>
@@ -1626,6 +1631,7 @@ document.addEventListener('keydown', e => {
 
 document.addEventListener('change', e => {
   const el = e.target, c = el.dataset.c; if (!c) return;
+  if (mudouConfigBanco(el)) { render(); return; }
   const p = el.dataset.p && plano(el.dataset.p);
   if (c === 'mes' && el.value) ui.mes = el.value;
   else if (c === 'filtro') ui.filtro = el.value;

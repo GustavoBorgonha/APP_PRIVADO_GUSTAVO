@@ -1304,3 +1304,7 @@ button.chip.ativo { background: var(--ink); color: var(--ink-text); border-color
 .menu-lista hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
 .col-dir { display: grid; gap: 18px; align-content: start; }
 .col-dir .pl-bancos, .col-dir .pl-parcelas { margin: 0; }
+.pl-config { display: grid; gap: 8px; }
+.pl-config-linha { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; }
+.pl-config-linha > span { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 600px) { .pl-config-linha { grid-template-columns: 1fr 1fr; } .pl-config-linha > span { grid-column: 1 / -1; } }

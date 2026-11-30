@@ -17,9 +17,6 @@ function gravarMemPluggy(m) { try { localStorage.setItem('apg-pluggy', JSON.stri
 let cacheBancos = (() => { try { return JSON.parse(localStorage.getItem('apg-pluggy-cache')) || null; } catch (e) { return null; } })();
 function gravarCacheBancos(c) { cacheBancos = c; try { localStorage.setItem('apg-pluggy-cache', JSON.stringify(c)); } catch (e) { /* sem armazenamento */ } }
 
-function botaoPluggy(cls = 'btn') {
-  return pluggyPronta() ? `<button class="${cls}" data-a="pluggyBuscar">🏦 Buscar do banco</button>` : '';
-}
 
 const TIPO_CONTA_PLUGGY = { CHECKING_ACCOUNT: 'Conta corrente', SAVINGS_ACCOUNT: 'Poupança', CREDIT_CARD: 'Cartão de crédito' };
 const nomeContaPl = c => c.apelido || c.nome || TIPO_CONTA_PLUGGY[c.subtipo] || 'Conta';
@@ -67,84 +64,98 @@ function pedirBancosSeVelho() {
   if (pluggyPronta() && !pluggyEstado.carregando && (!cacheBancos || Date.now() - cacheBancos.em > PLUGGY_VALIDADE)) setTimeout(() => carregarBancos(), 0);
 }
 
-/* ---------- buscar transações (uma conta ou todas) ---------- */
-async function modalPluggy() {
-  if (!pluggyPronta()) return alert('A busca no banco precisa do login e da ponte do Google (Apps Script) configurada.');
-  if (!podeTrocarTriagem()) return;
-  abrirModal(`<h2>🏦 Buscar do banco</h2><p class="muted">Procurando suas contas na Pluggy…</p>
-    <div class="modal-acoes"><button type="button" class="btn" data-a="fecharModal">Cancelar</button></div>`);
+/* ---------- importação automática (1x por dia, sem triagem) ----------
+   Ao abrir o app (Início/Finanças), uma vez por dia por aparelho: busca as transações de todas as contas desde onde parou
+   (5 dias de folga) e lança direto — com descrição/categoria pelo histórico, pelo modelo 🧠 e pela categoria do banco.
+   Não duplica: mesmo id da Pluggy (origem) fica de fora; lançamento feito à mão com mesmo valor/tipo (±1 dia) só ganha a
+   origem do banco; o que já veio por arquivo (OFX/CSV) com mesmo valor/tipo (±1 dia) é pulado. Tudo editável depois e
+   "Cancelar importação" (Extratos) desfaz o lote. "apg-pluggy-auto" = { dia, n, ligados, em, erro, desligado }. */
+function lerAuto() { try { return JSON.parse(localStorage.getItem('apg-pluggy-auto')) || {}; } catch (e) { return {}; } }
+function gravarAuto(r) { try { localStorage.setItem('apg-pluggy-auto', JSON.stringify(r)); } catch (e) { /* sem armazenamento */ } }
+let importando = false;
+function agendarImportacao() {
+  if (!pluggyPronta() || App.modo !== 'nuvem' || importando) return;
+  const r = lerAuto();
+  if (r.desligado || r.dia === hoje()) return;
+  setTimeout(() => importarDoBanco(false), 0);
+}
+async function importarDoBanco(manual) {
+  if (!pluggyPronta() || importando) return;
+  const antes = lerAuto();
+  if (!manual && (antes.desligado || antes.dia === hoje())) return;
+  importando = true;
+  gravarAuto({ ...antes, dia: hoje() });   // marca já: se falhar, tenta de novo amanhã (ou no botão)
+  if (manual && ['inicio', 'financas', 'extratos', 'dados'].includes(ui.aba)) renderSeguro();
+  let n = 0, ligados = 0, pulados = 0; const erros = [];
   try {
     await carregarBancos(true);
     if (cacheBancos.erro) throw new Error(cacheBancos.erro);
-  } catch (e) {
-    if (!modal.open) return;
-    abrirModal(`<h2>🏦 Buscar do banco</h2><p class="ia-status erro">${esc(msgErroPonte(e))}</p>
-      <div class="modal-acoes"><button type="button" class="btn" data-a="fecharModal">Fechar</button></div>`);
-    return;
+    const contas = cacheBancos.contas, lote = uid(), arquivo = `Banco (automático) · ${fmtData(hoje())}`;
+    const sugerir = memoriaHistorico(), usados = new Set();
+    for (const c of contas) {
+      const s = sugestaoConta(c, contas);
+      const opc = { banco: s.banco || nomeContaPl(c), meio: c.tipo === 'CREDIT' ? 'credito' : 'debito', titular: s.titular };
+      try {
+        const r = await transacoesDaConta(c, opc, s.de, hoje());
+        const t = { ...opc, lote, arquivo, em: hoje(), meta: r.meta };
+        r.itens.filter(i => i.estado === 'pendente').forEach(i => {
+          const igual = l => !usados.has(l.id) && l.tipo === i.tipo && Math.abs(l.valor - i.valor) < 0.005 && Math.abs(diasEntre(l.data, i.data)) <= 1;
+          const aMao = db.lancamentos.find(l => !l.origem && igual(l));
+          if (aMao) { usados.add(aMao.id); Object.assign(aMao, { origem: i.origem, banco: aMao.banco || opc.banco, meio: aMao.meio || opc.meio, titular: aMao.titular || opc.titular, bruto: aMao.bruto || i.bruto }); ligados++; return; }
+          const deArquivo = db.lancamentos.find(l => l.origem && !l.origem.startsWith('pluggy:') && igual(l));
+          if (deArquivo) { usados.add(deArquivo.id); pulados++; return; }
+          const sug = sugerir(i) || ML.sugerir({ ...i, ...opc }) || {};
+          if (sug.categoria) i.categoria = sug.categoria;
+          if (sug.desc) i.desc = sug.desc + (i.parcela && !String(sug.desc).includes(`(${i.parcela}/`) ? ` (${i.parcela}/${i.parcelas})` : '');
+          i.titular = opc.titular;
+          confirmarItem(i, t); n++;
+        });
+        lembrarConta(c, opc, hoje());
+      } catch (e) { erros.push(`${nomeContaPl(c)}: ${msgErroPonte(e)}`); }
+    }
+  } catch (e) { erros.push(msgErroPonte(e)); }
+  gravarAuto({ ...lerAuto(), dia: hoje(), n, ligados, pulados, em: Date.now(), erro: erros.join(' · ') });
+  importando = false;
+  if (n || ligados) { salvar(); reagir('feliz', n ? `${n} lançamento${n > 1 ? 's' : ''} do banco! 🏦` : 'Conferi com o banco ✓'); }
+  if (manual) alert(erros.length && !n ? 'Não consegui importar: ' + erros.join(' · ')
+    : `${n ? `${n} lançamento${n > 1 ? 's' : ''} novo${n > 1 ? 's' : ''} do banco.` : 'Nada novo no banco.'}${ligados ? ` ${ligados} que você já tinha lançado foram ligados ao banco.` : ''}${erros.length ? '\n\nAlgumas contas falharam: ' + erros.join(' · ') : ''}`);
+  if (['inicio', 'financas', 'extratos', 'dados'].includes(ui.aba)) renderSeguro();
+}
+const botaoPluggy = (cls = 'btn') => pluggyPronta() ? `<button class="${cls}" data-a="pluggyImportar" ${importando ? 'disabled' : ''}>${importando ? '⏳ Importando…' : '🔄 Atualizar do banco'}</button>` : '';
+// Linha de status (Bancos e cartões / Configurações).
+function statusImportacao() {
+  const r = lerAuto();
+  if (importando) return '⏳ Importando do banco…';
+  if (r.desligado) return 'Importação automática desligada.';
+  if (!r.em) return 'Importa sozinho uma vez por dia, quando você abre o app.';
+  const quando = fmtQuando(new Date(r.em).toISOString());
+  return `Última importação: ${quando} · ${r.n ? `${r.n} novo${r.n > 1 ? 's' : ''}` : 'nada novo'}${r.erro ? ' · ⚠️ ' + r.erro : ''}`;
+}
+
+/* ---------- Configurações: contas do banco (banco/titular de cada uma) ---------- */
+function cartaoConfigBanco() {
+  if (!pluggyPronta() || !pluggyConfigurada() || !cacheBancos?.contas?.length) return '';
+  const contas = cacheBancos.contas, r = lerAuto();
+  return `<div class="card"><h2>🏦 Banco (Pluggy)</h2>
+    <p class="muted small" style="margin-top:-6px">${esc(statusImportacao())}</p>
+    <label class="cal-check" style="margin:8px 0 12px"><input type="checkbox" data-c="pluggyAuto" ${r.desligado ? '' : 'checked'}><span>Importar sozinho todo dia (lança direto; você edita se precisar)</span></label>
+    <div class="pl-config">${contas.map(c => { const s = sugestaoConta(c, contas); return `<div class="pl-config-linha">
+      <span>${c.tipo === 'CREDIT' ? '💳' : '🏦'} <b>${esc(rotuloConta(c))}</b></span>
+      <input data-c="pluggyConta" data-i="${esc(c.id)}" data-f="banco" value="${esc(s.banco)}" placeholder="Banco" aria-label="Banco de ${esc(nomeContaPl(c))}">
+      <input data-c="pluggyConta" data-i="${esc(c.id)}" data-f="titular" value="${esc(s.titular)}" placeholder="De quem é" aria-label="Titular de ${esc(nomeContaPl(c))}"></div>`; }).join('')}</div>
+    <div class="acoes" style="margin-top:12px">${botaoPluggy()}</div>
+  </div>`;
+}
+// Alterações do cartão de configurações (chamado pelo "change" geral do app).
+function mudouConfigBanco(el) {
+  if (el.dataset.c === 'pluggyAuto') { gravarAuto({ ...lerAuto(), desligado: !el.checked }); return true; }
+  if (el.dataset.c === 'pluggyConta') {
+    const mem = lerMemPluggy(); mem.contas = mem.contas || {};
+    mem.contas[el.dataset.i] = { ...(mem.contas[el.dataset.i] || {}), [el.dataset.f]: el.value.trim() };
+    gravarMemPluggy(mem); return true;
   }
-  pluggyEstado.contas = cacheBancos.contas; pluggyEstado.itens = cacheBancos.itens;
-  if (modal.open) formPluggy();
+  return false;
 }
-function podeTrocarTriagem() {
-  return !(ui.triagem && ui.triagem.itens.some(i => i.estado === 'pendente')) ||
-    confirm(`Você tem uma triagem em andamento (${ui.triagem.arquivo}).\n\nBuscar do banco descarta os pendentes dela. Os já confirmados continuam salvos.\n\nContinuar?`);
-}
-function avisosConexoes(itens) {
-  return itens.map(it => {
-    const ok = it.status === 'UPDATED' && !it.erro;
-    return `<p class="${ok ? 'muted small' : 'tri-aviso'}" style="margin:0">${ok ? '✓' : '⚠️'} ${esc(it.conector || 'Conexão')}${it.atualizado ? ' · atualizado em ' + fmtQuando(it.atualizado) : ''}${ok ? '' : ` · ${esc(it.erro || it.status)}. Se precisar, reconecte o banco no Meu Pluggy (meu.pluggy.ai).`}</p>`;
-  }).join('');
-}
-
-function formPluggy() {
-  const contas = pluggyEstado.contas || [], mem = lerMemPluggy(), m = mem.contas || {}, novas = cacheBancos?.novas || {};
-  if (!contas.length) {
-    abrirModal(`<h2>🏦 Buscar do banco</h2>${avisosConexoes(pluggyEstado.itens)}
-      <p class="muted">Nenhuma conta encontrada. Confira se os bancos estão conectados no Meu Pluggy e se o Item ID está certo no Apps Script.</p>
-      <div class="modal-acoes"><button type="button" class="btn" data-a="fecharModal">Fechar</button></div>`);
-    return;
-  }
-  const ultima = contas.find(c => c.id === mem.ultima) || contas[0];
-  abrirModal(`
-    <h2>🏦 Buscar do banco</h2>
-    <form class="form" data-f="modal" id="pluggy-form">
-      <div class="full pluggy-itens">${avisosConexoes(pluggyEstado.itens)}</div>
-      ${contas.length > 1 ? `<div class="full pluggy-todas"><button type="button" class="btn pri" data-pl="todas">⚡ Buscar todas as contas</button>
-        <small class="muted">Cada conta continua de onde parou. Tudo numa triagem só.</small></div>` : ''}
-      <div class="full"><span class="rotulo">${contas.length > 1 ? 'Ou só uma conta' : 'Conta'}</span><div class="escolhas pluggy-contas">
-        ${contas.map(c => `<label class="escolha"><input type="radio" name="conta" value="${esc(c.id)}" ${c === ultima ? 'checked' : ''}>
-          <span><b>${c.tipo === 'CREDIT' ? '💳' : '🏦'} ${esc(rotuloConta(c))}${novas[c.id]?.n ? ` <span class="pl-novas">${novas[c.id].n} nova${novas[c.id].n > 1 ? 's' : ''}</span>` : ''}</b><small>${esc(TIPO_CONTA_PLUGGY[c.subtipo] || c.tipo)}${c.dono ? ' · ' + esc(c.dono) : ''}${typeof c.saldo === 'number' ? ' · ' + (c.tipo === 'CREDIT' ? 'usado ' : 'saldo ') + din(c.saldo) : ''}${m[c.id]?.ate ? ' · buscado até ' + fmtData(m[c.id].ate) : ''}</small></span></label>`).join('')}
-      </div></div>
-      <label>Banco<input name="banco" list="bancos-pl" required autocomplete="off" placeholder="Ex.: Inter, Bradesco"></label>
-      <datalist id="bancos-pl">${Extrato.BANCOS.map(b => `<option value="${b}">`).join('')}</datalist>
-      <label>De quem é a conta<input name="titular" list="titulares-pl" required autocomplete="off" placeholder="Ex.: Gustavo, Conjunta"></label>
-      <datalist id="titulares-pl">${titulares().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
-      <label>Desde<input name="de" type="date" required></label>
-      <label>Até<input name="ate" type="date" required value="${hoje()}"></label>
-      <p class="muted small full" style="margin:0">As transações vão para a triagem: você confere e confirma cada uma. O que já foi lançado (pelo extrato ou numa busca anterior) aparece marcado.</p>
-      <p class="ia-status full" hidden></p>
-      <div class="modal-acoes full"><button type="button" class="btn" data-a="fecharModal">Cancelar</button><button class="btn pri">Buscar esta conta</button></div>
-    </form>`, d => { buscarPluggy(d); return false; });
-  const f = $('#pluggy-form');
-  const preencher = () => {
-    const c = contas.find(x => x.id === f.querySelector('input[name=conta]:checked')?.value); if (!c) return;
-    const s = sugestaoConta(c, contas);
-    f.banco.value = s.banco; f.titular.value = s.titular; f.de.value = s.de;
-  };
-  f.addEventListener('change', e => { if (e.target.name === 'conta') preencher(); });
-  f.addEventListener('click', e => { if (e.target.closest('[data-pl=todas]')) buscarTodas(); });
-  preencher();
-}
-
-function statusForm(msg, erro) {
-  const st = $('#pluggy-form .ia-status'); if (!st) return;
-  st.hidden = !msg; st.textContent = msg; st.classList.toggle('erro', !!erro);
-}
-function travarForm(sim, texto) {
-  $('#pluggy-form')?.querySelectorAll('button.pri').forEach(b => { b.disabled = sim; if (texto && b.dataset.pl === undefined) b.textContent = sim ? texto : 'Buscar esta conta'; });
-}
-
-// Busca as transações de uma conta e devolve os itens já preparados para a triagem.
 async function transacoesDaConta(conta, opc, de, ate) {
   const j = await chamarPonte({ acao: 'pluggy', tipo: 'transacoes', conta: conta.id, de, ate, marcar: ate >= hoje() }, 90000);
   const todas = j.transacoes || [], efetivadas = todas.filter(t => t.status !== 'PENDING');
@@ -173,56 +184,6 @@ function lembrarConta(conta, opc, ate) {
   gravarMemPluggy(mem);
   if (cacheBancos?.novas?.[conta.id]) { delete cacheBancos.novas[conta.id]; gravarCacheBancos(cacheBancos); }
 }
-function abrirTriagemPluggy(triagem, pendentes) {
-  fecharModal();
-  ui.triagem = triagem;
-  ui.naTriagem = true; ui.aba = 'extratos'; ui.plano = null;
-  if (pendentes) setTimeout(() => alert(`${pendentes} transação(ões) ainda pendente(s) no banco ficaram de fora: busque de novo depois que forem efetivadas.`), 50);
-  salvar(); render();
-}
-
-async function buscarPluggy(d) {
-  const conta = (pluggyEstado.contas || []).find(c => c.id === d.conta);
-  if (!conta) return;
-  if (d.de > d.ate) return statusForm('"Desde" precisa ser antes de "Até".', true);
-  travarForm(true, 'Buscando…'); statusForm('Buscando as transações…');
-  try {
-    const opc = { banco: d.banco.trim(), meio: conta.tipo === 'CREDIT' ? 'credito' : 'debito', titular: d.titular.trim() };
-    const r = await transacoesDaConta(conta, opc, d.de, d.ate);
-    if (!r.itens.length) return statusForm(r.pendentes ? `Só há ${r.pendentes} transação(ões) pendente(s) nesse período: elas entram quando o banco efetivar.` : 'Nenhuma transação nesse período.', true);
-    lembrarConta(conta, opc, d.ate);
-    abrirTriagemPluggy({ arquivo: `Pluggy · ${rotuloConta(conta)} (${fmtData(d.de)} a ${fmtData(d.ate)})`, ...opc, itens: r.itens, lote: uid(), em: hoje(), meta: r.meta }, r.pendentes);
-  } catch (e) {
-    statusForm(msgErroPonte(e), true);
-  } finally { travarForm(false, 'Buscando…'); }
-}
-
-// Todas as contas de uma vez: cada uma do ponto em que parou; uma triagem só, com banco/titular em cada item.
-async function buscarTodas() {
-  const contas = pluggyEstado.contas || [];
-  const semBanco = contas.filter(c => !sugestaoConta(c, contas).banco);
-  if (semBanco.length) return statusForm(`Escolha "${rotuloConta(semBanco[0])}" na lista e busque ela uma vez sozinha, para eu saber de que banco é.`, true);
-  travarForm(true, 'Buscando…');
-  const itens = [], erros = []; let pendentes = 0;
-  try {
-    for (const [k, c] of contas.entries()) {
-      statusForm(`Buscando ${nomeContaPl(c)} (${k + 1} de ${contas.length})…`);
-      const s = sugestaoConta(c, contas), opc = { banco: s.banco, meio: c.tipo === 'CREDIT' ? 'credito' : 'debito', titular: s.titular };
-      try {
-        const r = await transacoesDaConta(c, opc, s.de, hoje());
-        pendentes += r.pendentes;
-        r.itens.forEach(i => { i.id = `c${k}-${i.id}`; i.titular = opc.titular; i.meta = r.meta; i.contaRot = `${opc.banco} · ${nomeContaPl(c)}`; itens.push(i); });
-        lembrarConta(c, opc, hoje());
-      } catch (e) { erros.push(`${nomeContaPl(c)}: ${msgErroPonte(e)}`); }
-    }
-    if (!itens.length) return statusForm(erros.length ? erros.join(' · ') : 'Nenhuma transação nova nas contas.', !!erros.length);
-    itens.sort((a, b) => b.data.localeCompare(a.data));
-    if (erros.length) setTimeout(() => alert('Algumas contas não vieram:\n' + erros.join('\n')), 80);
-    abrirTriagemPluggy({ arquivo: `Pluggy · todas as contas (${fmtData(hoje())})`, banco: 'Várias contas', meio: '', titular: '', varias: true,
-      itens, lote: uid(), em: hoje(), meta: {} }, pendentes);
-  } finally { travarForm(false, 'Buscando…'); }
-}
-
 /* ---------- conversão de uma transação da Pluggy ---------- */
 // Data da Pluggy (ISO) → dia em Brasília. Meia-noite UTC exata = data sem horário (usa o próprio dia).
 function diaPluggy(iso) {
@@ -316,7 +277,7 @@ function cartaoBancos() {
   return `<div class="card pl-bancos">
     <div class="topo secao"><h2>🏦 Bancos e cartões</h2><button class="link" data-a="pluggyAtualizar" title="Buscar os dados de novo">${pluggyEstado.carregando ? 'Atualizando…' : '🔄 ' + (cb.em ? fmtQuando(new Date(cb.em).toISOString()) : '')}</button></div>
     ${cb.erro ? `<p class="tri-aviso" style="margin:0 0 10px">⚠️ ${esc(cb.erro)}</p>` : ''}
-    ${novas ? `<div class="pl-novas-faixa"><span>🔔 <b>${novas} transaç${novas === 1 ? 'ão nova' : 'ões novas'}</b> no banco para revisar</span><button class="btn pri mini" data-a="pluggyTodas">Buscar</button></div>` : ''}
+    ${novas ? `<div class="pl-novas-faixa"><span>🔔 <b>${novas} transaç${novas === 1 ? 'ão nova' : 'ões novas'}</b> no banco</span><button class="btn pri mini" data-a="pluggyImportar">Importar agora</button></div>` : ''}
     ${bancos.map(linhaBanco).join('')}
     ${invest.length ? `<details class="pl-invest"><summary><span>📈 Investimentos<small>${invest.length} aplicaç${invest.length === 1 ? 'ão' : 'ões'}</small></span><b>${din(soma(invest, v => v.saldo))}</b></summary>
       ${invest.map(v => `<div class="pl-linha pl-sub"><span>${esc(v.nome)}<small>${esc(v.subtipo || v.tipo || '')}${v.vencimento ? ' · vence ' + fmtData(v.vencimento) : ''}</small></span><b>${din(v.saldo)}</b></div>`).join('')}</details>` : ''}
@@ -400,11 +361,7 @@ function modalLigarPlano(id) {
 }
 
 const acoesPluggy = {
-  pluggyBuscar: () => { modalPluggy(); },
-  pluggyTodas: async () => {
-    if (!podeTrocarTriagem()) return;
-    await modalPluggyDireto();
-  },
+  pluggyImportar: () => { importarDoBanco(true); return Promise.resolve(); },
   pluggyAtualizar: () => { carregarBancos(true).catch(() => {}); },
   pluggyAgendarFatura: v => agendarFatura(v),
   pluggyLigar: v => modalLigarPlano(v),
@@ -416,16 +373,3 @@ const acoesPluggy = {
     reagir(dif > 0 ? 'feliz' : 'triste', dif > 0 ? 'Cofrinho atualizado! 🐷' : 'Saiu um pouco do cofrinho… 😢');
   },
 };
-// "Buscar" da faixa de novidades: abre a janela e já busca todas.
-async function modalPluggyDireto() {
-  abrirModal(`<h2>🏦 Buscar do banco</h2><p class="muted">Procurando suas contas na Pluggy…</p>
-    <div class="modal-acoes"><button type="button" class="btn" data-a="fecharModal">Cancelar</button></div>`);
-  try { await carregarBancos(true); if (cacheBancos.erro) throw new Error(cacheBancos.erro); } catch (e) {
-    if (modal.open) abrirModal(`<h2>🏦 Buscar do banco</h2><p class="ia-status erro">${esc(msgErroPonte(e))}</p><div class="modal-acoes"><button type="button" class="btn" data-a="fecharModal">Fechar</button></div>`);
-    return;
-  }
-  pluggyEstado.contas = cacheBancos.contas; pluggyEstado.itens = cacheBancos.itens;
-  if (!modal.open) return;
-  formPluggy();
-  if (cacheBancos.contas.length > 1) buscarTodas();
-}
