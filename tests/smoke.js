@@ -1175,8 +1175,10 @@ async function bancosECartoes(navegador, url, erros) {
       investimentos: [{ id: 'inv1', itemId: 'it1', nome: 'CDB Liquidez', tipo: 'FIXED_INCOME', subtipo: 'CDB', saldo: 500, vencimento: '' }],
       novas: { acc1: { n: 3, nome: 'BANCO INTER' } } };
     if (pedido.acao === 'pluggy' && pedido.tipo === 'transacoes') corpo = { ok: true, transacoes: pedido.conta === 'acc1'
-      ? [{ id: 'b1', data: dia(-1) + 'T15:00:00.000Z', desc: 'COMPRA MERCADINHO XYZ', raw: '', tipo: 'DEBIT', valor: -80, saldo: 900, status: 'POSTED', categoria: 'Groceries', cnae: '4711302' }]
-      : [{ id: 'c1', data: dia(-2) + 'T00:00:00.000Z', desc: 'LOJA DE SAPATOS', raw: '', tipo: 'DEBIT', valor: 150, status: 'POSTED', parcela: 2, parcelas: 5, loja: 'Loja de Sapatos' }] };
+      ? [{ id: 'b1', data: dia(-1) + 'T15:00:00.000Z', desc: 'COMPRA MERCADINHO XYZ', raw: '', tipo: 'DEBIT', valor: -80, saldo: 900, status: 'POSTED', categoria: 'Groceries', cnae: '4711302' },
+        { id: 'b2', data: dia(-3) + 'T12:00:00.000Z', desc: 'PAGAMENTO DE FATURA CARTAO INTER', raw: '', tipo: 'DEBIT', valor: -900, saldo: 980, status: 'POSTED' }]
+      : [{ id: 'c1', data: dia(-2) + 'T00:00:00.000Z', desc: 'LOJA DE SAPATOS', raw: '', tipo: 'DEBIT', valor: 150, status: 'POSTED', parcela: 2, parcelas: 5, loja: 'Loja de Sapatos' },
+        { id: 'c2', data: dia(-3) + 'T00:00:00.000Z', desc: 'PAGAMENTO RECEBIDO', raw: '', tipo: 'CREDIT', valor: 900, status: 'POSTED' }] };
     r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(corpo) });
   });
   const p = await ctx.newPage();
@@ -1191,9 +1193,12 @@ async function bancosECartoes(navegador, url, erros) {
   confere(merc.banco === 'Inter' && merc.meio === 'debito' && sap.banco === 'Inter' && sap.meio === 'credito' && sap.titular === 'Maria' && sap.contaPluggy === 'acc2',
     'importa sozinho ao abrir, cada lançamento com seu banco/tipo/titular (cartão sem banco no nome herda o da conta)');
   confere(merc.categoria === 'Mercado' && merc.catBanco === 'Groceries', 'sem histórico, usa a categoria que o banco deu');
+  await p.waitForFunction(() => db.lancamentos.some(l => l.origem === 'pluggy:b2') && db.lancamentos.some(l => l.origem === 'pluggy:c2'));
+  confere(await p.evaluate(() => ['pluggy:b2', 'pluggy:c2'].every(o => !contaNoSaldo(db.lancamentos.find(l => l.origem === o)))),
+    'pagamento da fatura (na conta e no cartão) vira transferência entre contas: as compras do cartão não contam duas vezes');
   confere(sap.desc.includes('(2/5)') && sap.parcela === 2 && sap.parcelas === 5, 'parcela do cartão vem na descrição e guardada');
   confere(pedidos.filter(x => x.tipo === 'transacoes').every(x => x.marcar === true), 'avisa a ponte que buscou até hoje (o aviso diário recomeça dali)');
-  await p.waitForSelector('.comp >> text=2 lançamentos do banco hoje');
+  await p.waitForSelector('.comp >> text=4 lançamentos do banco hoje');
   confere(await p.isVisible('.comp >> text=Fatura GOLD'), 'Início mostra o que entrou do banco e a fatura que vence logo');
   await p.click('.nav >> text=Finanças');
   await p.waitForSelector('.pl-bancos');

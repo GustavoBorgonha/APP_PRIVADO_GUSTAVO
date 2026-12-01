@@ -94,6 +94,7 @@ async function importarDoBanco(manual, opts = {}) {
     if (cacheBancos.erro) throw new Error(cacheBancos.erro);
     const contas = cacheBancos.contas, lote = uid(), arquivo = opts.de ? `Banco (recomeço desde ${fmtData(opts.de)})` : `Banco (automático) · ${fmtData(hoje())}`;
     const sugerir = opts.sugerir || memoriaHistorico(), usados = new Set(), antigos = opts.antigos || [], usadosAntigos = new Set();
+    const temCartao = contas.some(c => c.tipo === 'CREDIT');
     for (const c of contas) {
       const s = sugestaoConta(c, contas);
       const opc = { banco: s.banco || nomeContaPl(c), meio: c.tipo === 'CREDIT' ? 'credito' : 'debito', titular: s.titular };
@@ -120,6 +121,9 @@ async function importarDoBanco(manual, opts = {}) {
           if (sug.categoria) i.categoria = sug.categoria;
           if (sug.desc) i.desc = sug.desc + (i.parcela && !String(sug.desc).includes(`(${i.parcela}/`) ? ` (${i.parcela}/${i.parcelas})` : '');
           i.titular = opc.titular;
+          // Pagamento de fatura com o cartão também conectado: as compras já entram uma a uma pelo cartão, então o pagamento
+          // (saída na conta e "pagamento recebido" no cartão) vira transferência entre contas e não conta duas vezes no saldo.
+          if (temCartao && ehPagamentoFatura(i)) i.categoria = TRANSF;
           confirmarItem(i, t); n++;
         });
         lembrarConta(c, opc, hoje());
@@ -241,6 +245,10 @@ function lembrarConta(conta, opc, ate) {
   gravarMemPluggy(mem);
   if (cacheBancos?.novas?.[conta.id]) { delete cacheBancos.novas[conta.id]; gravarCacheBancos(cacheBancos); }
 }
+// Pagamento de fatura: os avisos do Extrato.preparar ("Pagamento da/de fatura") ou o texto do banco.
+const ehPagamentoFatura = i => (i.avisos || []).some(a => /fatura/i.test(a)) ||
+  /pagamento (de |da )?fatura|pgto fatura|pagto fatura|fatura (do )?cart/.test(semAcentoApp(`${i.bruto} ${i.desc}`));
+
 /* ---------- conversão de uma transação da Pluggy ---------- */
 // Data da Pluggy (ISO) → dia em Brasília. Meia-noite UTC exata = data sem horário (usa o próprio dia).
 function diaPluggy(iso) {

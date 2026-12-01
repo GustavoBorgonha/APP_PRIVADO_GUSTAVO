@@ -177,7 +177,8 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   `transacoesDaConta` (desde `ate` − 5 dias, ou 30 dias) → `Extrato.preparar` → categoria/descrição por `memoriaHistorico` + `ML.sugerir` →
   `confirmarItem(i, t)` direto (um lote "Banco (automático) · data"; "Cancelar importação" em Extratos desfaz). Sem duplicar: mesma `origem`
   fica de fora; lançamento à mão (sem origem) com mesmo valor/tipo ±1 dia só recebe a origem do banco (`ligados`); vindo de arquivo
-  (OFX/CSV) com mesmo valor/tipo ±1 dia é pulado. Configurações → "🏦 Banco (Pluggy)" (`cartaoConfigBanco`): liga/desliga e banco/titular
+  (OFX/CSV) com mesmo valor/tipo ±1 dia é pulado. Pagamento de fatura (`ehPagamentoFatura`: aviso de fatura do `preparar` ou texto)
+  vira `TRANSF` quando há cartão conectado — as compras já entram uma a uma, senão o saldo contaria duas vezes. Configurações → "🏦 Banco (Pluggy)" (`cartaoConfigBanco`): liga/desliga e banco/titular
   de cada conta (`apg-pluggy`, por aparelho; sem nada, adivinha pelo nome da conta e pelo dono).
   **🧹 Apagar e recomeçar pelo banco** (`modalRecomecar`/`recomecarPeloBanco`, em Configurações): baixa backup, apaga os lançamentos dos
   bancos conectados (`doBancoConectado`) ou todos, zera o `ate` das contas e chama `importarDoBanco(true, { de, antigos, sugerir })`: o mesmo
