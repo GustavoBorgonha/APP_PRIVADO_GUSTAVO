@@ -130,7 +130,7 @@ async function importarDoBanco(manual, opts = {}) {
   importando = false;
   if (n || ligados) { salvar(); reagir('feliz', n ? `${n} lançamento${n > 1 ? 's' : ''} do banco! 🏦` : 'Conferi com o banco ✓'); }
   if (manual) alert(erros.length && !n ? 'Não consegui importar: ' + erros.join(' · ')
-    : `${n ? `${n} lançamento${n > 1 ? 's' : ''} novo${n > 1 ? 's' : ''} do banco.` : 'Nada novo no banco.'}${reaproveitados ? ` ${reaproveitados} com a descrição e a categoria que você já tinha dado.` : ''}${pendentes ? `\n\n${pendentes} transaç${pendentes === 1 ? 'ão ainda pendente' : 'ões ainda pendentes'} no banco: entram quando forem efetivadas.` : ''}${!n && bancoAtualizadoEm() ? `\n\nO banco foi atualizado pela Pluggy em ${bancoAtualizadoEm()}. Movimentações mais novas que isso ainda não chegaram (o Meu Pluggy atualiza 1x por dia); dá para pedir em Configurações → 🏦 Banco → Pedir atualização.` : ''}${ligados ? ` ${ligados} que você já tinha lançado foram ligados ao banco.` : ''}${erros.length ? '\n\nAlgumas contas falharam: ' + erros.join(' · ') : ''}`);
+    : `${n ? `${n} lançamento${n > 1 ? 's' : ''} novo${n > 1 ? 's' : ''} do banco.` : 'Nada novo no banco.'}${reaproveitados ? ` ${reaproveitados} com a descrição e a categoria que você já tinha dado.` : ''}${pendentes ? `\n\n${pendentes} transaç${pendentes === 1 ? 'ão ainda pendente' : 'ões ainda pendentes'} no banco: entram quando forem efetivadas.` : ''}${!n && bancoAtualizadoEm() ? `\n\nO banco foi atualizado pela Pluggy em ${bancoAtualizadoEm()}. Movimentações mais novas que isso ainda não chegaram (o Meu Pluggy atualiza 1x por dia); para adiantar, atualize a conexão no meu.pluggy.ai e toque de novo em "Atualizar do banco".` : ''}${ligados ? ` ${ligados} que você já tinha lançado foram ligados ao banco.` : ''}${erros.length ? '\n\nAlgumas contas falharam: ' + erros.join(' · ') : ''}`);
   if (['inicio', 'financas', 'extratos', 'dados'].includes(ui.aba)) renderSeguro();
 }
 const botaoPluggy = (cls = 'btn') => pluggyPronta() ? `<button class="${cls}" data-a="pluggyImportar" ${importando ? 'disabled' : ''}>${importando ? '⏳ Importando…' : '🔄 Atualizar do banco'}</button>` : '';
@@ -138,21 +138,6 @@ const botaoPluggy = (cls = 'btn') => pluggyPronta() ? `<button class="${cls}" da
 function bancoAtualizadoEm() {
   const ds = (cacheBancos?.itens || []).map(i => i.atualizado).filter(Boolean).sort();
   return ds.length ? fmtQuando(ds[0]) : '';
-}
-// Pede à Pluggy para atualizar as conexões agora (no máximo 1 vez por hora, para não abusar do plano grátis).
-async function pedirAtualizacaoBanco() {
-  let ultimo = 0; try { ultimo = +localStorage.getItem('apg-pluggy-pedido') || 0; } catch (e) { /* sem armazenamento */ }
-  if (Date.now() - ultimo < 60 * 60 * 1000) return alert('Já pedi a atualização há pouco. Espere uns minutos e toque em "🔄 Atualizar do banco".');
-  try {
-    const j = await chamarPonte({ acao: 'pluggy', tipo: 'atualizar' }, 60000);
-    try { localStorage.setItem('apg-pluggy-pedido', String(Date.now())); } catch (e) { /* sem armazenamento */ }
-    const falhas = (j.itens || []).filter(i => !i.ok);
-    alert(falhas.length === (j.itens || []).length && falhas.length
-      ? 'A Pluggy não aceitou o pedido agora: ' + falhas.map(f => f.erro).join(' · ') + '\n\nA atualização diária continua normalmente.'
-      : 'Pedido enviado! O banco leva alguns minutos para atualizar. Depois toque em "🔄 Atualizar do banco".' + (falhas.length ? '\n\nAlgumas conexões recusaram: ' + falhas.map(f => f.erro).join(' · ') : ''));
-  } catch (e) {
-    alert(/desatualizada/.test(e.message) ? 'Para pedir atualização, cole o código novo do Apps Script e publique uma nova versão (CONFIGURAR.md).' : msgErroPonte(e));
-  }
 }
 // Linha de status (Bancos e cartões / Configurações).
 function statusImportacao() {
@@ -214,8 +199,8 @@ function cartaoConfigBanco() {
       <span>${c.tipo === 'CREDIT' ? '💳' : '🏦'} <b>${esc(rotuloConta(c))}</b></span>
       <input data-c="pluggyConta" data-i="${esc(c.id)}" data-f="banco" value="${esc(s.banco)}" placeholder="Banco" aria-label="Banco de ${esc(nomeContaPl(c))}">
       <input data-c="pluggyConta" data-i="${esc(c.id)}" data-f="titular" value="${esc(s.titular)}" placeholder="De quem é" aria-label="Titular de ${esc(nomeContaPl(c))}"></div>`; }).join('')}</div>
-    <div class="acoes" style="margin-top:12px">${botaoPluggy()}<button class="btn" data-a="pluggyPedir" title="Pede para a Pluggy buscar no banco agora (até 1x por hora)">⟳ Pedir atualização ao banco</button><button class="btn perigo" data-a="pluggyRecomecar">🧹 Apagar e recomeçar pelo banco</button></div>
-    <p class="muted small" style="margin:8px 0 0">O Meu Pluggy atualiza os bancos 1x por dia. Movimentações de hoje podem chegar só amanhã; compras ainda pendentes entram quando forem efetivadas.</p>
+    <div class="acoes" style="margin-top:12px">${botaoPluggy()}<a class="btn" href="https://meu.pluggy.ai/connections" target="_blank" rel="noopener" title="No Meu Pluggy dá para atualizar a conexão com o banco">↗ Abrir o Meu Pluggy</a><button class="btn perigo" data-a="pluggyRecomecar">🧹 Apagar e recomeçar pelo banco</button></div>
+    <p class="muted small" style="margin:8px 0 0">O Meu Pluggy atualiza os bancos 1x por dia (a Pluggy não deixa o app pedir antes). Movimentações de hoje podem chegar só amanhã; para adiantar, atualize a conexão no Meu Pluggy e depois toque em "🔄 Atualizar do banco". Compras pendentes entram quando forem efetivadas.</p>
   </div>`;
 }
 // Alterações do cartão de configurações (chamado pelo "change" geral do app).
@@ -436,7 +421,6 @@ function modalLigarPlano(id) {
 const acoesPluggy = {
   pluggyImportar: () => { importarDoBanco(true); return Promise.resolve(); },
   pluggyRecomecar: () => modalRecomecar(),
-  pluggyPedir: () => { pedirAtualizacaoBanco(); return Promise.resolve(); },
   pluggyAtualizar: () => { carregarBancos(true).catch(() => {}); },
   pluggyAgendarFatura: v => agendarFatura(v),
   pluggyLigar: v => modalLigarPlano(v),

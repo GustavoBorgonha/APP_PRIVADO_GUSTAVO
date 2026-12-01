@@ -163,8 +163,8 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   `/v2/transactions?accountId=&dateFrom=&dateTo=` (cursor `next`/`after`). Listar itens sem o ID é só de plano pago.
   `tipo: 'contas'` → itens, contas (saldo, `investidoAuto`, `reservas` = caixinhas, `credito` {limite, disponivel, vencimento, minimo},
   `faturas`), investimentos e `novas`; `tipo: 'transacoes'` (com `marcar: true` quando vai até hoje: a ponte grava `pluggyVisto[conta]`).
-  `tipo: 'atualizar'` (`pluggyAtualizar`: `PATCH /items/{id}` com `{ id }`, como o `updateItem` do SDK) pede para a conexão buscar no banco
-  agora — botão "⟳ Pedir atualização ao banco" em Configurações (`pedirAtualizacaoBanco`, no máximo 1x/hora por aparelho, `apg-pluggy-pedido`).
+  Não dá para pedir atualização pela API: `PATCH /items/{id}` num item MeuPluggy responde 400 "MeuPluggy item cant be updated"
+  (testado em dez/2026) — em Configurações há só o atalho "↗ Abrir o Meu Pluggy" (meu.pluggy.ai/connections).
   O Meu Pluggy atualiza os bancos 1x por dia: o app mostra "Banco atualizado pela Pluggy em…" (`bancoAtualizadoEm`, menor `lastUpdatedAt`
   dos itens) e quantas transações estão pendentes (`apg-pluggy-auto.pendentes`; PENDING nunca é lançado).
   Aviso diário (`pluggyDiario`, chamado pelo relógio `avisosDeHora`, às 9h = `HORA_BANCO`; teste: `testarAvisoBanco`): conta transações
