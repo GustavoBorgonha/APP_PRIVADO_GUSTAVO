@@ -1291,28 +1291,36 @@ async function previsaoEMetas(navegador, url, erros) {
     db.agendados = [{ id: 'ag', tipo: 'despesa', desc: 'Internet', categoria: 'Contas', valor: 100, inicio: mesAtual() + '-' + String(fim).padStart(2, '0'), repete: 'nao', ate: '', feitos: {} }];
     db.planos.push({ id: 'pm', tipo: 'casamento', nome: 'Casamento', meta: 12000, dataAlvo: mesDesloc(mesAtual(), 6) + '-15', notas: '', itens: [], tarefas: [],
       aportes: [{ id: 'a1', valor: 1000, data: mesDesloc(mesAtual(), -1) + '-10', obs: '' }, { id: 'a2', valor: 500, data: mesAtual() + '-01', obs: '' }] });
+    const sem = resumoSemana();
+    // Rotina: Mercado em todos os 6 meses anteriores (R$ 300) e R$ 100 já gastos este mês; Lanche só nos últimos 20 dias (não é rotina).
+    for (let k = 1; k <= 6; k++) db.lancamentos.push({ id: 'mc' + k, tipo: 'despesa', desc: 'Supermercado', categoria: 'Mercado', valor: 300, data: mesDesloc(mesAtual(), -k) + '-05' });
+    db.lancamentos.push({ id: 'mc0', tipo: 'despesa', desc: 'Supermercado', categoria: 'Mercado', valor: 100, data: mesAtual() + '-01', meio: 'credito' });
     salvar(); render();
-    return { prev: previsaoMes(), meta: metaDoMes(plano('pm')), sem: resumoSemana() };
+    return { prev: previsaoMes(), meta: metaDoMes(plano('pm')), sem };
   });
-  confere(r.prev.confiavel && Math.abs(r.prev.diaria - 10) < 0.001 && r.prev.aPagar === 100,
-    'previsão usa o gasto do dia a dia (sem fixos) e as contas agendadas que faltam');
-  confere(Math.abs(r.prev.previsto - (r.prev.agora - 100 - 10 * r.prev.diasRest)) < 0.01, 'previsão = saldo até hoje − a pagar − dia a dia × dias que faltam');
+  confere(r.prev.confiavel && r.prev.rotina.length === 1 && r.prev.rotina[0].categoria === 'Mercado' && r.prev.rotina[0].tipico === 300 &&
+    r.prev.rotina[0].jaFoi === 100 && r.prev.diaADia === 200 && r.prev.avulsas.some(x => x.categoria === 'Alimentação'),
+    'rotina = categorias que aparecem todo mês nos últimos 6 meses; desconta o que já foi gasto nela este mês (inclusive no cartão)');
+  confere(r.prev.aPagar === 100 && Math.abs(r.prev.previsto - (r.prev.agora - 100 - 200)) < 0.01, 'previsão = saldo até hoje − a pagar − rotina que ainda falta');
   await p.click('.nav >> text=Finanças');
   confere(await p.isVisible('.prev-card >> text=Previsão para o fim do mês'), 'Finanças mostra a previsão com o detalhe');
   await p.click('.prev-linha[data-v=pagar]');
   confere(await p.isVisible('#modal >> text=Internet'), 'tocar em "A pagar" mostra quais contas são');
   await p.click('#modal [data-a=fecharModal] >> nth=-1');
   await p.click('.prev-linha[data-v=dia]');
-  await p.waitForSelector('#modal >> text=Gasto do dia a dia');
+  await p.waitForSelector('#modal >> text=Gastos de rotina');
+  confere(await p.isVisible('#modal >> text=já foi R$ 100,00 este mês'), 'o detalhe mostra o valor típico e o que já foi gasto no mês');
   await p.click('#modal [data-c=prevFora] >> nth=0');
-  await p.waitForFunction(() => Math.abs(previsaoMes().diaria - 190 / 20) < 0.001);
-  confere(await p.isVisible('#modal >> text=Gasto do dia a dia'), 'marcar um gasto como fora da rotina tira ele da média (e o detalhe continua aberto)');
-  await p.click('#modal [data-c=prevCat][data-v="Alimentação"]');
-  await p.waitForFunction(() => previsaoMes().diaria === 0);
-  confere(true, 'desmarcar uma categoria tira ela do dia a dia');
-  await p.click('#modal [data-c=prevCat][data-v="Alimentação"]');
+  await p.waitForFunction(() => previsaoMes().diaADia === 0);
+  confere(await p.isVisible('#modal >> text=Gastos de rotina'), 'marcar um gasto como fora da rotina tira ele da conta (e o detalhe continua aberto)');
   await p.click('#modal [data-c=prevFora]:checked');
-  await p.waitForFunction(() => Math.abs(previsaoMes().diaria - 10) < 0.001);
+  await p.waitForFunction(() => previsaoMes().diaADia === 200);
+  await p.click('#modal [data-c=prevCat][data-v="Mercado"]');
+  await p.waitForFunction(() => previsaoMes().diaADia === 0);
+  confere(true, 'desmarcar uma categoria tira ela da rotina');
+  await p.click('#modal summary');
+  await p.click('#modal [data-c=prevCat][data-v="Mercado"]');
+  await p.waitForFunction(() => previsaoMes().diaADia === 200);
   await p.click('#modal [data-a=fecharModal] >> nth=-1');
   confere(Math.abs(r.meta.alvo - 11000 / 6) < 0.01 && Math.abs(r.meta.falta - (11000 / 6 - 500)) < 0.01, 'meta do mês do plano = o que faltava no começo do mês ÷ meses até a data');
   await p.click('.nav >> text=Início');

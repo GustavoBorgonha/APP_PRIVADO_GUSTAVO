@@ -1,8 +1,9 @@
 /* ---------- 📈 Previsão do fim do mês, metas mensais dos planos e resumo da semana ----------
    Tudo calculado no aparelho, com os dados do app (sem IA, sem custo).
    - previsaoMes(): saldo do mês até hoje + agendados ainda não confirmados do mês (a receber − a pagar) − parcelas do cartão
-     que ainda vão cair no mês − gasto do dia a dia (média diária dos últimos até 90 dias, sem fixos/agendados/parcelas/fatura)
-     × dias que faltam. Precisa de pelo menos 14 dias de histórico para estimar o dia a dia.
+     que ainda vão cair no mês − gastos de rotina que ainda faltam. Rotina = categorias que aparecem em TODOS os últimos meses
+     completos com dados (até 6, mínimo 3); para cada uma, valor típico do mês (mediana) − o que já foi gasto nela neste mês
+     (conta e cartão). Fora: fixos, agendados, parcelas, fatura, categorias desmarcadas e gastos marcados "fora da rotina".
    - metaDoMes(p): quanto guardar neste mês para o plano chegar na meta na data (falta no começo do mês ÷ meses) e quanto já foi.
    - resumoSemana(): vai junto com as tarefas para a ponte (acao "tarefas"); no domingo à noite a ponte manda no Telegram. */
 
@@ -20,19 +21,31 @@ function previsaoMes() {
   const aReceber = soma(futuros.filter(o => o.a.tipo === 'receita'), o => o.a.valor), aPagar = soma(futuros.filter(o => o.a.tipo === 'despesa'), o => o.a.valor);
   const listaParcelas = parcelasFuturas().porMes[m] || [];
   const parcelas = soma(listaParcelas, x => x.valor);
-  // Dia a dia: despesas "soltas" (não fixas, não agendadas, não parceladas, sem fatura, fora das categorias/gastos marcados).
-  const ontem = somaDias(hoje(), -1), desde = somaDias(hoje(), -90), fora = lerForaDiaADia();
-  const datas = db.lancamentos.map(x => x.data).filter(d => d <= ontem).sort();
-  const inicio = datas[0] && datas[0] > desde ? datas[0] : desde;
-  const diasBase = datas.length ? diasEntre(inicio, ontem) + 1 : 0;
-  const candidatas = db.lancamentos.filter(x => x.tipo === 'despesa' && contaNoSaldo(x) && x.data >= inicio && x.data <= ontem &&
-    !x.fixo && !x.agendaId && !x.parcelas && !/\(\d{1,2}\/\d{1,2}\)\s*$/.test(x.desc || '') && x.categoria !== 'Cartão de crédito');
-  const soltas = candidatas.filter(x => !x.foraPrevisao && !fora.includes(x.categoria));
-  const confiavel = diasBase >= 14;
-  const diaria = confiavel ? soma(soltas, x => x.valor) / diasBase : 0;
-  const previsto = agora + aReceber - aPagar - parcelas - diaria * diasRest;
-  return { agora, receitasMes, despesasMes, aReceber, aPagar, parcelas, diaria, diasRest, previsto, confiavel, diasBase,
-    futuros, listaParcelas, soltas, candidatas, inicio, ontem, fora, lancMesLista: l };
+  // Rotina: categorias que aparecem em todos os últimos meses completos (até 6) → valor típico − o que já foi neste mês.
+  const fora = lerForaDiaADia();
+  const entraRotina = x => x.tipo === 'despesa' && contaNoSaldo(x) && !x.fixo && !x.agendaId && !x.parcelas && !x.foraPrevisao &&
+    !/\(\d{1,2}\/\d{1,2}\)\s*$/.test(x.desc || '') && x.categoria !== 'Cartão de crédito';
+  const mesesBase = [1, 2, 3, 4, 5, 6].map(k => mesDesloc(m, -k)).filter(mm => db.lancamentos.some(x => x.data.startsWith(mm)));
+  const confiavel = mesesBase.length >= 3;
+  const base = db.lancamentos.filter(x => entraRotina(x) && mesesBase.some(mm => x.data.startsWith(mm)));
+  const doMes = db.lancamentos.filter(x => entraRotina(x) && x.data.startsWith(m));
+  const mediana = xs => { const v = xs.slice().sort((p, q) => p - q), k = Math.floor(v.length / 2); return v.length % 2 ? v[k] : (v[k - 1] + v[k]) / 2; };
+  const porCat = {};
+  base.forEach(x => { const c = porCat[x.categoria] = porCat[x.categoria] || {}; c[x.data.slice(0, 7)] = (c[x.data.slice(0, 7)] || 0) + x.valor; });
+  const rotina = [], avulsas = [];
+  Object.entries(porCat).forEach(([c, meses]) => {
+    const vezes = mesesBase.filter(mm => meses[mm] > 0).length;
+    const tipico = mediana(mesesBase.map(mm => meses[mm] || 0));
+    const jaFoi = soma(doMes.filter(x => x.categoria === c), x => x.valor);
+    const item = { categoria: c, vezes, tipico, jaFoi, falta: Math.max(0, tipico - jaFoi), media: soma(Object.values(meses), v => v) / mesesBase.length };
+    (confiavel && vezes === mesesBase.length && !fora.includes(c) ? rotina : avulsas).push(item);
+  });
+  rotina.sort((p, q) => q.falta - p.falta || q.tipico - p.tipico);
+  avulsas.sort((p, q) => q.media - p.media);
+  const diaADia = confiavel ? soma(rotina, x => x.falta) : 0;
+  const previsto = agora + aReceber - aPagar - parcelas - diaADia;
+  return { agora, receitasMes, despesasMes, aReceber, aPagar, parcelas, diaADia, diasRest, previsto, confiavel, mesesBase,
+    rotina, avulsas, base, fora, futuros, listaParcelas, lancMesLista: l };
 }
 
 function cartaoPrevisao() {
@@ -48,8 +61,9 @@ function cartaoPrevisao() {
     ${linha('receber', 'A receber (agendado)', p.aReceber, '+')}
     ${linha('pagar', 'A pagar (agendado)', p.aPagar, '−')}
     ${linha('parcelas', 'Parcelas que ainda caem no mês', p.parcelas, '−')}
-    ${p.confiavel ? linha('dia', `Dia a dia: ~${din(p.diaria)}/dia × ${p.diasRest} dia${p.diasRest === 1 ? '' : 's'}`, p.diaria * p.diasRest, '−')
-      : `<p class="muted small" style="margin:6px 0 0">Com mais uns dias de lançamentos eu estimo também o gasto do dia a dia.</p>`}
+    ${p.confiavel ? (p.diaADia ? linha('dia', 'Gastos de rotina que ainda faltam', p.diaADia, '−')
+        : '<button class="pl-linha pl-sub prev-linha" data-a="prevDetalhe" data-v="dia"><span>Gastos de rotina: já foram este mês</span><b>R$ 0,00</b>' + IC.seta + '</button>')
+      : `<p class="muted small" style="margin:6px 0 0">Com 3 meses de lançamentos eu estimo também os gastos de rotina que ainda faltam.</p>`}
   </div>`;
 }
 
@@ -86,18 +100,30 @@ function modalPrevisao(tipo) {
       <div class="pl-linha total"><span>Total</span><b>${din(p.parcelas)}</b></div>
       <div class="modal-acoes">${fechar}</div>`;
   } else {
-    const cats = porCategoria(p.candidatas);
-    const maiores = p.candidatas.filter(x => !p.fora.includes(x.categoria)).sort((a, b) => b.valor - a.valor).slice(0, 12);
-    corpo = `<h2>Gasto do dia a dia</h2>
-      <p class="muted" style="margin-top:-6px">Média de <b>${din(p.diaria)}/dia</b>: gastos de ${fmtData(p.inicio)} a ${fmtData(p.ontem)} (${p.diasBase} dias) ÷ ${p.diasBase}.
-        Ficam de fora: lançamentos fixos, agendados, parcelas e pagamento de fatura.</p>
-      <span class="rotulo">Categorias que contam (desmarque o que não é do dia a dia)</span>
-      <div class="prev-cats">${cats.map(([c, x]) => `<label class="prev-cat"><input type="checkbox" data-c="prevCat" data-v="${esc(c)}" ${p.fora.includes(c) ? '' : 'checked'}>
-        <span>${iconeCat(c, 'despesa')} ${esc(c)}<small>${x.n}x · ~${din(x.v / Math.max(1, p.diasBase))}/dia</small></span><b>${din(x.v)}</b></label>`).join('')}</div>
-      ${maiores.length ? `<span class="rotulo" style="margin-top:14px">Maiores gastos que entram na média</span>
-        <p class="muted small" style="margin:0 0 6px">Foi algo fora da rotina (viagem, presente, conserto)? Marque e ele deixa de contar.</p>
+    const nMeses = p.mesesBase.length;
+    // Os já marcados "fora da rotina" continuam na lista (para dar para desmarcar), depois os maiores das categorias de rotina.
+    const periodo = x => p.mesesBase.some(mm => x.data.startsWith(mm)) || x.data.startsWith(mesAtual());
+    const marcados = db.lancamentos.filter(x => x.foraPrevisao && periodo(x)).sort((a, b) => b.valor - a.valor);
+    const maiores = marcados.concat(p.base.filter(x => p.rotina.some(r => r.categoria === x.categoria)).sort((a, b) => b.valor - a.valor)
+      .slice(0, Math.max(0, 10 - marcados.length)));
+    const linhaCat = (r, marcada) => `<label class="prev-cat"><input type="checkbox" data-c="prevCat" data-v="${esc(r.categoria)}" ${marcada ? 'checked' : ''}>
+      <span>${iconeCat(r.categoria, 'despesa')} ${esc(r.categoria)}<small>${marcada ? `típico ${din(r.tipico)}/mês · já foi ${din(r.jaFoi)} este mês`
+        : `apareceu em ${r.vezes} de ${nMeses} meses · média ${din(r.media)}/mês`}</small></span>
+      <b>${marcada ? (r.falta ? '−' + din(r.falta) : '✓') : ''}</b></label>`;
+    corpo = `<h2>Gastos de rotina</h2>
+      <p class="muted" style="margin-top:-6px">Entram as categorias que aparecem <b>todo mês</b> nos últimos ${nMeses} meses (${nomeMes(p.mesesBase[nMeses - 1])} a ${nomeMes(p.mesesBase[0])}).
+        Para cada uma: o valor típico do mês (mediana) menos o que <b>já foi gasto nela este mês</b>, na conta e no cartão. Fixos, agendados, parcelas e fatura ficam de fora.</p>
+      <span class="rotulo">Rotina (desmarque o que não quiser prever)</span>
+      <div class="prev-cats">${p.rotina.map(r => linhaCat(r, true)).join('') || '<p class="muted small">Nenhuma categoria aparece em todos os meses.</p>'}</div>
+      <div class="pl-linha total"><span>Ainda faltam este mês</span><b>${din(p.diaADia)}</b></div>
+      ${p.avulsas.length ? `<details style="margin-top:10px"><summary class="muted small">Não entram (${p.avulsas.length}): não aparecem todo mês ou você desmarcou</summary>
+        <div class="prev-cats">${p.avulsas.map(r => linhaCat(r, false)).join('')}</div>
+        <p class="muted small" style="margin:6px 0 0">Marcar uma categoria daqui faz ela contar de novo, se ela aparecer todo mês.</p></details>` : ''}
+      ${maiores.length ? `<span class="rotulo" style="margin-top:14px">Maiores gastos nessas categorias${marcados.length ? ` (e os ${marcados.length} marcados)` : ''}</span>
+        <p class="muted small" style="margin:0 0 6px">Algum foi fora da rotina (viagem, presente, conserto)? Marque e ele sai da conta do valor típico.</p>
         <div class="prev-cats">${maiores.map(x => `<label class="prev-cat"><input type="checkbox" data-c="prevFora" data-v="${esc(x.id)}" ${x.foraPrevisao ? 'checked' : ''}>
           <span>${esc(x.desc)}<small>${fmtData(x.data)} · ${esc(x.categoria)}</small></span><b>${din(x.valor)}</b></label>`).join('')}</div>` : ''}
+      ${p.base.some(x => x.foraPrevisao) || db.lancamentos.some(x => x.foraPrevisao) ? `<p class="muted small" style="margin-top:8px">${db.lancamentos.filter(x => x.foraPrevisao).length} gasto(s) marcado(s) como fora da rotina. <button class="link" data-a="prevLimparFora">Desmarcar todos</button></p>` : ''}
       <div class="modal-acoes">${fechar}</div>`;
   }
   abrirModal(corpo);
@@ -120,6 +146,7 @@ const acoesPrevisao = {
   prevDetalhe: v => modalPrevisao(v),
   prevIrExtrato: () => { fecharModal(); ui.aba = 'financas'; ui.mes = mesAtual(); ui.busca = ''; },
   prevIrAgenda: () => { fecharModal(); ui.aba = 'agenda'; },
+  prevLimparFora: () => { db.lancamentos.forEach(x => { delete x.foraPrevisao; }); salvar(); render(); modalPrevisao('dia'); },
 };
 
 /* ---------- planos: quanto guardar neste mês ---------- */
