@@ -1360,3 +1360,8 @@ button.chip.ativo { background: var(--ink); color: var(--ink-text); border-color
 .prev-cat > span { display: flex; flex-direction: column; min-width: 0; }
 .prev-cat small { color: var(--muted); font-size: 12px; }
 .prev-cat b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Previsão: rótulo ocupa o espaço, valor e seta ficam encostados à direita (alinhados entre as linhas). */
+.prev-linha { justify-content: flex-start; }
+.prev-linha > span { flex: 1; min-width: 0; }
+.prev-linha > b { margin-left: auto; text-align: right; }
+.prev-linha > svg { margin-left: 4px; }
