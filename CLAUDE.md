@@ -217,6 +217,13 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   se anulam; o gasto é o "Pix cred…" do cartão) → `TRANSF`; banco com o tipo no nome ("Inter Debito" → "Inter", também na memória da
   Pluggy); possíveis duplicados (mesma conta/tipo/valor/dia/`chaveMov`; "Não é duplicado" em `apg-dup-ign`); categorias com o mesmo
   nome escrito diferente (juntar). As regras de fatura e Pix no Crédito também rodam na importação automática (`importarDoBanco`).
+- `grupos.js` — **🗂️ Categorias principais, subcategorias e essencial/fútil**: no cadastro da categoria, `grupo` (nome da categoria
+  principal; vazio = é principal) e `natureza` (`essencial`/`futil`, `NATUREZA`). O lançamento guarda só a subcategoria (`l.categoria`).
+  Helpers: `infoCat`, `grupoDe`, `naturezaDe`, `gruposExistentes`, `categoriasAgrupadas` (seletor e tela Categorias agrupados),
+  `definirGrupo` (padrão ganha registro de ajuste; "solta" sem cadastro ganha cadastro). "🗂️ Organizar" (`modalOrganizarGrupos`, na tela
+  Categorias e no cartão de Finanças): tabela de todas as categorias de despesa com "Dentro de" + essencial/fútil e "✨ Preencher sugestão"
+  (`SUGESTAO_GRUPOS`/`SUGESTAO_NATUREZA`). Finanças: `cartaoParaOnde` soma por categoria principal (abre as subcategorias) e mostra a
+  barra essencial × fútil. Renomear uma categoria principal leva as subcategorias junto. O resumo do chat inclui grupos e essencial/fútil.
 - `cidades.js` + `planilha-config.js` — tela "Cidades de SC" (aba interna `cidades`, entrada pelo cartão em
   Planos), espelho da planilha do Google "Cidades_SC_visitadas" (aba Cidades). A planilha é a fonte: o app
   fala com ela por uma ponte em Apps Script (`apps-script/Codigo.gs`, publicada como App da Web; a URL vai em

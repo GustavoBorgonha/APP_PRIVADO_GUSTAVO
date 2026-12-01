@@ -1391,6 +1391,43 @@ async function arrumarDados(navegador, url, erros) {
   await ctx.close();
 }
 
+// Categorias principais (grupos), subcategorias e essencial/fútil.
+async function gruposDeCategorias(navegador, url, erros) {
+  console.log('Categorias principais, subcategorias e essencial/fútil');
+  const ctx = await navegador.newContext();
+  await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = null;' }));
+  const p = await ctx.newPage();
+  p.on('pageerror', e => erros.push('grupos: ' + e.message));
+  p.on('dialog', d => d.accept());
+  await p.goto(url);
+  await p.evaluate(() => {
+    db.categorias.push({ id: 'cat-del', nome: 'Delivery', tipo: 'despesa', emoji: '🍕' }, { id: 'cat-spot', nome: 'Spotify', tipo: 'despesa', emoji: '🎵' });
+    [['Mercado', 300], ['Delivery', 100], ['Spotify', 22], ['Moradia', 1500]].forEach(([c, v], k) => db.lancamentos.push({ id: 'g' + k, tipo: 'despesa', desc: c, categoria: c, valor: v, data: hoje() }));
+    salvar(); render(); });
+  await menuFin(p, 'categorias');
+  await p.click('[data-a=organizarGrupos]');
+  await p.click('#org-form [data-org=sugerir]');
+  const linha = nome => p.locator('#org-form .org-linha', { hasText: nome }).first();
+  confere(await linha('Mercado').locator('input').inputValue() === 'Comida' && await linha('Mercado').locator('select').inputValue() === 'essencial',
+    'sugestão: Mercado dentro de Comida, essencial');
+  await linha('Delivery').locator('input').fill('Comida'); await linha('Delivery').locator('select').selectOption('futil');
+  await linha('Spotify').locator('input').fill('Assinaturas'); await linha('Spotify').locator('select').selectOption('futil');
+  await p.click('#modal button.pri');
+  await p.waitForFunction(() => grupoDe('Mercado') === 'Comida' && grupoDe('Delivery') === 'Comida' && naturezaDe('Spotify') === 'futil');
+  confere(await p.isVisible('.cat-sub-tit >> text=Comida'), 'a tela de categorias mostra as subcategorias dentro da categoria principal');
+  await p.click('.nav >> text=Finanças');
+  const card = (await p.textContent('.fin-cats')).replace(/\s/g, ' ');
+  confere(card.includes('Comida') && card.includes('400,00') && card.includes('Essencial') && card.includes('Fútil') && card.includes('122,00'),
+    '"Para onde foi o dinheiro" soma por categoria principal e separa essencial e fútil');
+  await p.click('.fin-cats details.cat-g:has-text("Comida") summary');
+  confere(await p.isVisible('.fin-cats .cat.sub >> text=Delivery'), 'abrir a categoria principal mostra as subcategorias');
+  // Novo lançamento: o seletor agrupa as subcategorias.
+  await p.click('[data-a=novoLanc]');
+  await p.click('#modal .seletor-btn');
+  confere(await p.isVisible('.seletor-grupo >> text=Comida') && await p.isVisible('.seletor-op.sub >> text=Delivery'), 'o seletor de categoria mostra as subcategorias dentro da principal');
+  await ctx.close();
+}
+
 (async () => {
   await new Promise(ok => servidor.listen(0, '127.0.0.1', ok));
   const url = `http://127.0.0.1:${servidor.address().port}/`;
@@ -1414,6 +1451,7 @@ async function arrumarDados(navegador, url, erros) {
     await listaDeCompras(navegador, url, erros);
     await previsaoEMetas(navegador, url, erros);
     await arrumarDados(navegador, url, erros);
+    await gruposDeCategorias(navegador, url, erros);
     if (erros.length) throw new Error('Erros de JavaScript na página:\n' + erros.join('\n'));
     console.log('\nTudo certo ✅');
   } catch (e) {

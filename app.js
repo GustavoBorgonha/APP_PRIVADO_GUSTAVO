@@ -522,12 +522,7 @@ function vFinancas() {
       <div class="col-dir">
       ${cartaoPrevisao()}
       ${cartaoBancos()}
-      <div class="card fin-cats"><h2>Para onde foi o dinheiro</h2>
-        ${cats.length ? `<div class="pilha">${cats.map(([c, v], i) => `<i class="c${i % 8}" style="flex:${v}" title="${esc(c)}"></i>`).join('')}</div>` +
-        cats.map(([c, v], i) => `<div class="cat"><span class="ponto c${i % 8}"></span><span>${iconeCat(c, 'despesa')} ${esc(c)}</span>
-          <span class="muted small">${(v / des * 100).toFixed(0)}%</span><span class="small">${din(v)}</span></div>`).join('')
-      : '<div class="muted small">Sem despesas no mês.</div>'}
-      </div>
+      ${cartaoParaOnde(valem.filter(x => x.tipo === 'despesa'))}
       ${cartaoParcelas()}
       </div>
     </div>`;
@@ -1068,7 +1063,10 @@ function abrirSeletor(el) {
   if (fonte.startsWith('tipo:')) {
     const tipo = fonte.slice(5), nomes = nomesCats(tipo);
     if (atual && !nomes.includes(atual)) nomes.unshift(atual);
-    grupos = [['', nomes.map(n => ({ nome: n, ic: iconeCat(n, tipo) }))]];
+    // Agrupado pela categoria principal (subcategorias dentro dela); sem grupo, no fim.
+    const cads = listaCategorias().filter(x => nomes.includes(x.nome)), soltas = nomes.filter(n => !cads.some(x => x.nome === n));
+    grupos = categoriasAgrupadas(cads).map(([g, cs]) => [g ? esc(g) : (cads.some(x => x.grupo) ? 'Outras' : ''), cs.map(x => ({ nome: x.nome, ic: iconeCat(x.nome, tipo), sub: !!x.grupo }))]);
+    if (soltas.length) grupos.unshift(['', soltas.map(n => ({ nome: n, ic: iconeCat(n, tipo) }))]);
   } else if (fonte === 'periodo') {
     // Revisão: mostra quantos lançamentos cada categoria tem no período escolhido (De/Até do formulário).
     const f = el.closest('form'), de = (f && f.de && f.de.value) || '0000-01-01', ate = (f && f.ate && f.ate.value) || '9999-12-31';
@@ -1091,7 +1089,7 @@ function abrirSeletor(el) {
   painel.innerHTML = `
     <div class="seletor-busca"><input type="search" placeholder="Buscar categoria" aria-label="Buscar categoria" autocomplete="off"></div>
     <div class="seletor-lista" role="listbox">${grupos.map(([rot, l]) => (rot ? `<div class="seletor-grupo">${rot}</div>` : '') +
-      l.map(o => `<button type="button" class="seletor-op ${o.nome === atual ? 'on' : ''} ${o.n === 0 ? 'sem-mov' : ''}" role="option" aria-selected="${o.nome === atual}"
+      l.map(o => `<button type="button" class="seletor-op ${o.nome === atual ? 'on' : ''} ${o.n === 0 ? 'sem-mov' : ''} ${o.sub ? 'sub' : ''}" role="option" aria-selected="${o.nome === atual}"
         data-a="escolherOpcao" data-v="${esc(o.nome)}" data-busca="${esc(semAcentoApp(o.nome))}">
         <span class="seletor-ic">${o.ic}</span><span class="seletor-txt">${esc(o.nome)}</span>
         ${o.n !== undefined ? `<span class="seletor-n" title="Lançamentos no período">${o.n}</span>` : ''}<span class="seletor-ok">✓</span></button>`).join('')).join('')}
@@ -1168,15 +1166,19 @@ function vCategorias() {
       <span class="cat-ic">${c.img ? `<img class="cat-img" src="${esc(c.img)}" alt="">` : esc(c.emoji || '🏷️')}</span>
       <span class="cat-nome">${esc(c.nome)}</span>
       <small>${uso[c.nome] ? `${uso[c.nome]} ${uso[c.nome] === 1 ? 'lançamento' : 'lançamentos'}` : 'sem lançamentos'}</small>
+      ${seloNatureza(c.natureza)}
     </button>`;
   const soltas = Object.keys(uso).filter(n => n && !lista.some(c => c.nome === n));
-  const grupo = (titulo, itens) => itens.length ? `<section class="cat-grupo"><div class="topo secao"><h2>${titulo}</h2></div><div class="cats-grid">${itens.map(cartao).join('')}</div></section>` : '';
+  // Cada tipo é dividido pelas categorias principais (subcategorias dentro de cada uma).
+  const grupo = (titulo, itens) => itens.length ? `<section class="cat-grupo"><div class="topo secao"><h2>${titulo}</h2></div>
+    ${categoriasAgrupadas(itens).map(([g, cs]) => `${g || itens.some(x => x.grupo) ? `<div class="cat-sub-tit">${g ? `${iconeCat(cs[0].nome === g ? g : cs[0].nome, 'despesa')} ${esc(g)}` : 'Sem categoria principal'}</div>` : ''}
+      <div class="cats-grid">${cs.map(cartao).join('')}</div>`).join('')}</section>` : '';
   return `
     <div class="topo">
       <div><button class="btn mini voltar" data-a="aba" data-v="financas">${IC.voltar} Finanças</button>
         <h1 style="margin-top:10px">Categorias</h1>
         <p class="sub" style="margin:0">Toque numa categoria para mudar o nome, o tipo ou o ícone.</p></div>
-      <div class="acoes"><button class="btn" data-a="aba" data-v="revisao">🔎 Revisar lançamentos</button>
+      <div class="acoes"><button class="btn" data-a="organizarGrupos">🗂️ Organizar</button><button class="btn" data-a="aba" data-v="revisao">🔎 Revisar lançamentos</button>
         <button class="btn pri" data-a="novaCat">+ Nova categoria</button></div>
     </div>
     ${App.modo === 'nuvem' && App.semNuvem.categorias ? `<p class="tri-aviso forte" style="margin:0 0 16px">⚠️ As categorias estão salvas só neste aparelho:
@@ -1236,6 +1238,11 @@ function modalCategoria(c, nomeInicial) {
       ${fixa ? `<p class="muted small full" style="margin:-6px 0 0">Esta categoria é usada pelo app: dá para trocar só o ícone.</p><input type="hidden" name="tipo" value="${c.tipo}">` : ''}
       <div class="full"><span class="rotulo">Serve para</span>
         <div class="escolhas tres">${tipoOp('despesa', '↓ Despesa')}${tipoOp('receita', '↑ Receita')}${tipoOp('ambos', '↕ As duas')}</div></div>
+      <label class="full">Dentro de (categoria principal)<input name="grupo" list="grupos-cat" value="${esc(c.grupo || '')}" placeholder="Ex.: Comida, Casa, Assinaturas — vazio = é principal" autocomplete="off"></label>
+      <datalist id="grupos-cat">${gruposExistentes().map(g => `<option value="${esc(g)}">`).join('')}</datalist>
+      <div class="full"><span class="rotulo">Esse gasto é</span>
+        <div class="escolhas tres">${[['essencial', '✅ Essencial'], ['futil', '🎈 Fútil'], ['', '— Não classificar']].map(([v, r]) =>
+          `<label class="escolha"><input type="radio" name="natureza" value="${v}" ${(c.natureza || '') === v ? 'checked' : ''}><span><b>${r}</b></span></label>`).join('')}</div></div>
       <div class="full"><span class="rotulo">Ícone</span>
         <div class="emojis">${EMOJIS.map(e => `<button type="button" class="emo ${!c.img && e === c.emoji ? 'on' : ''}" data-a="escolherEmoji" data-v="${e}">${e}</button>`).join('')}</div>
         <div class="emo-proprio">
@@ -1265,12 +1272,16 @@ function salvarCategoria(c, nova, d) {
   const conflito = listaCategorias().find(x => x.id !== c.id && semAcentoApp(x.nome) === semAcentoApp(nome) &&
     (x.tipo === 'ambos' || tipo === 'ambos' || x.tipo === tipo));
   if (conflito) { alert(`Já existe a categoria "${conflito.nome}".`); return false; }
-  const dados = { nome, tipo, emoji: d.emoji || '🏷️', img: d.img || '' };
+  const grupo = String(d.grupo || '').trim().replace(/\s+/g, ' ');
+  const dados = { nome, tipo, emoji: d.emoji || '🏷️', img: d.img || '', grupo: grupo && semAcentoApp(grupo) !== semAcentoApp(nome) ? grupo : '',
+    natureza: NATUREZA[d.natureza] ? d.natureza : '' };
   if (!nova && c.nome !== nome) {
     // Renomear: os lançamentos (e a triagem) que usavam o nome antigo passam a usar o novo.
     const muda = l => l.categoria === c.nome && (tipo === 'ambos' || l.tipo === tipo);
     db.lancamentos.filter(muda).forEach(l => { l.categoria = nome; });
     ui.triagem?.itens.filter(muda).forEach(i => { i.categoria = nome; });
+    // Era categoria principal de outras: elas passam a ficar dentro do nome novo.
+    listaCategorias().filter(x => x.grupo === c.nome).forEach(x => definirGrupo(x, nome, x.natureza));
   }
   db.categorias = db.categorias || [];
   const id = nova ? 'cat-' + uid() : c.id;
@@ -1623,7 +1634,7 @@ ${usados.length === 1 ? 'O lançamento que usa' : `Os ${usados.length} lançamen
   },
 };
 
-Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes, acoesIA, acoesPluggy, acoesChat, acoesCompras, acoesPrevisao, acoesArrumar);
+Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes, acoesIA, acoesPluggy, acoesChat, acoesCompras, acoesPrevisao, acoesArrumar, acoesGrupos);
 
 document.addEventListener('click', e => {
   // Fecha o menu "⋯ Mais" ao clicar fora dele.
