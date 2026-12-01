@@ -523,6 +523,7 @@ function pluggy(p) {
   try {
     if (p.tipo === 'contas') return pluggyContas();
     if (p.tipo === 'transacoes') return pluggyTransacoes(p);
+    if (p.tipo === 'atualizar') return pluggyAtualizar();
     return { ok: false, erro: 'acao-desconhecida' };
   } catch (e) {
     return { ok: false, erro: String((e && e.message) || e) };
@@ -549,6 +550,24 @@ function pluggyGet(caminho) {
     if (cod !== 200) throw new Error('A Pluggy respondeu ' + cod + ' em ' + caminho.split('?')[0] + ': ' + (j.message || r.getContentText().slice(0, 150)));
     return j;
   }
+}
+// Pede para a Pluggy atualizar cada conexão agora (PATCH /items/{id}, como o updateItem do SDK oficial).
+// A atualização leva alguns minutos; depois o app busca de novo. A Pluggy pode recusar se pedir muitas vezes.
+function pluggyAtualizar() {
+  const r = itensPluggy().map(function (id) {
+    for (let tentativa = 0; tentativa < 2; tentativa++) {
+      const resp = UrlFetchApp.fetch(PLUGGY_API + '/items/' + encodeURIComponent(id), {
+        method: 'patch', contentType: 'application/json', headers: { 'X-API-KEY': chavePluggy(tentativa > 0) },
+        payload: JSON.stringify({ id: id }), muteHttpExceptions: true,
+      });
+      const cod = resp.getResponseCode();
+      if (cod === 401 && tentativa === 0) continue;
+      let j = {}; try { j = JSON.parse(resp.getContentText()); } catch (e) { /* sem JSON */ }
+      return cod === 200 ? { id: id, ok: true, status: j.status || '', execucao: j.executionStatus || '' }
+        : { id: id, ok: false, erro: cod + ' ' + String(j.message || '').slice(0, 150) };
+    }
+  });
+  return { ok: true, itens: r };
 }
 function itensPluggy() { return PLUGGY_ITENS.filter(function (x) { return x && x.indexOf('COLE_AQUI') < 0; }); }
 function contasDoItem(id) {

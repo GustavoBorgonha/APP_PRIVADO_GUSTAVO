@@ -1086,6 +1086,7 @@ async function buscarDoBanco(navegador, url, erros) {
     if (pedido.acao === 'pluggy' && pedido.tipo === 'contas') corpo = { ok: true, investimentos: [], novas: {},
       itens: [{ id: 'it1', conector: 'MeuPluggy', status: 'UPDATED', atualizado: '2026-11-30T10:00:00Z', erro: '' }],
       contas: [{ id: 'acc1', itemId: 'it1', tipo: 'BANK', subtipo: 'CHECKING_ACCOUNT', nome: 'Conta Inter', apelido: '', numero: '123-4', saldo: 950, dono: 'MARIA TESTE', reservas: [] }] };
+    if (pedido.acao === 'pluggy' && pedido.tipo === 'atualizar') corpo = { ok: true, itens: [{ id: 'it1', ok: true, status: 'UPDATING' }] };
     if (pedido.acao === 'pluggy' && pedido.tipo === 'transacoes') corpo = { ok: true, transacoes: [
       { id: 'tx1', data: '2026-11-28T15:30:00.000Z', desc: 'PIX ENVIADO', raw: 'PIX ENVIADO', tipo: 'DEBIT', valor: -50, saldo: 950, status: 'POSTED', metodo: 'PIX', recebedor: 'JOAO DA SILVA', docRecebedor: '123.456.789-00' },
       { id: 'tx2', data: '2026-11-29T00:00:00.000Z', desc: 'SALARIO EMPRESA X', raw: '', tipo: 'CREDIT', valor: 3000, saldo: 1000, status: 'POSTED' },
@@ -1120,10 +1121,18 @@ async function buscarDoBanco(navegador, url, erros) {
   await p.waitForFunction(() => db.lancamentos.find(l => l.id === 'mao').origem === 'pluggy:tx4');
   const contagem = await p.evaluate(() => db.lancamentos.filter(l => l.valor === 12.5).length);
   confere(contagem === 1 && alertas.some(a => a.includes('ligados ao banco')), 'o que você já lançou à mão é ligado ao banco, sem duplicar');
+  confere(alertas.some(a => a.includes('1 transação ainda pendente')), 'avisa quantas transações ainda estão pendentes no banco');
   confere((await p.evaluate(() => db.lancamentos.filter(l => l.origem === 'pluggy:tx1').length)) === 1, 'buscar de novo não duplica o que já veio do banco');
   // Configurações: banco/titular de cada conta e liga/desliga.
   await abrirMais(p, 'dados');
   await p.waitForSelector('text=Banco (Pluggy)');
+  confere((await p.textContent('.pl-config')).length > 0 && (await p.textContent('main')).includes('banco atualizado pela Pluggy em'), 'mostra quando a Pluggy atualizou o banco');
+  await p.click('[data-a=pluggyPedir]');
+  for (let i = 0; i < 30 && !alertas.some(a => a.includes('Pedido enviado')); i++) await p.waitForTimeout(100);
+  confere(pedidos.some(x => x.tipo === 'atualizar') && alertas.some(a => a.includes('Pedido enviado')), 'dá para pedir à Pluggy para atualizar o banco agora');
+  await p.click('[data-a=pluggyPedir]');
+  for (let i = 0; i < 30 && !alertas.some(a => a.includes('Já pedi')); i++) await p.waitForTimeout(100);
+  confere(pedidos.filter(x => x.tipo === 'atualizar').length === 1, 'no máximo 1 pedido por hora (cuida do limite grátis)');
   await p.fill('[data-c=pluggyConta][data-f=titular]', 'Conjunta'); await p.press('[data-c=pluggyConta][data-f=titular]', 'Tab');
   await p.uncheck('[data-c=pluggyAuto]');
   const mem = await p.evaluate(() => ({ m: lerMemPluggy(), a: lerAuto() }));
