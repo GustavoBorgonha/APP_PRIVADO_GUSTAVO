@@ -1,0 +1,142 @@
+/* ---------- 🧹 Arrumar dados (aba interna "arrumar", em Mais) ----------
+   Acha o que está contando errado ou repetido e corrige com 1 toque (mostrando antes o que muda). Tudo no aparelho, sem IA.
+   1. Pagamento de fatura contando como gasto/receita, com o cartão também lançado → Transferência entre contas.
+   2. Pix no Crédito (Inter): o Pix que sai da conta e o "Crédito liberado" que entra se anulam; o gasto de verdade é a
+      compra no cartão ("Pix cred…") → os dois da conta viram Transferência entre contas.
+   3. Nome do banco com o tipo junto ("Inter Debito"/"Inter Crédito") → só o banco (o tipo já fica em "meio").
+   4. Possíveis duplicados: mesma conta, tipo, valor e dia, com ids diferentes (para você escolher; "não é" fica no aparelho).
+   5. Categorias com o mesmo nome escrito diferente ("Rifas/ Apostas" e "Rifas/Apostas") → juntar numa só.
+   As mesmas regras 1 e 2 valem na importação automática do banco (pluggy.js). */
+
+const textoLanc = l => semAcentoApp(`${l.bruto || ''} ${l.desc || ''}`);
+// Pagamento da fatura: saída na conta ("pagamento fatura") ou entrada no cartão ("pagamento on line/recebido").
+function ehFaturaLanc(l) {
+  const t = textoLanc(l);
+  if (l.tipo === 'despesa' && l.meio !== 'credito') return /pagamento (de |da )?fatura|pgto fatura|pagto fatura|fatura (do )?cart/.test(t);
+  if (l.tipo === 'receita' && l.meio === 'credito') return /pagamento|pagto|pgto/.test(t) && !/estorno|devolu|cashback/.test(t);
+  return false;
+}
+// "Crédito liberado - Pix No Crédito" (entrada na conta quando o Pix é pago com o cartão).
+const ehCreditoPixNoCredito = l => l.tipo === 'receita' && /pix no credito|credito liberado/.test(textoLanc(l));
+// O Pix que saiu da conta no mesmo dia e valor de um "Pix no Crédito".
+function pixDaContaDoCredito(rec, lista) {
+  return lista.find(l => l.tipo === 'despesa' && l.meio !== 'credito' && l.categoria !== TRANSF && Math.abs(l.valor - rec.valor) < 0.005 &&
+    l.data === rec.data && (l.banco || '') === (rec.banco || '') && /^pix|pix enviado/.test(textoLanc(l)));
+}
+const temCartaoLancado = () => db.lancamentos.some(l => l.meio === 'credito' && l.tipo === 'despesa');
+
+function achadosArrumar() {
+  const ls = db.lancamentos;
+  const fatura = temCartaoLancado() ? ls.filter(l => l.categoria !== TRANSF && ehFaturaLanc(l)) : [];
+  const pix = [];
+  ls.filter(l => l.categoria !== TRANSF && ehCreditoPixNoCredito(l)).forEach(rec => {
+    const par = pixDaContaDoCredito(rec, ls.filter(x => !pix.some(p => p.par === x)));
+    pix.push({ rec, par });
+  });
+  // Banco com o tipo no nome.
+  const bancos = {};
+  ls.forEach(l => {
+    const b = l.banco || ''; if (!b) return;
+    const base = Extrato.BANCOS.find(x => semAcentoApp(b).startsWith(semAcentoApp(x)));
+    if (base && base !== b && /^(debito|credito|conta|cartao|corrente|cc)\b/.test(semAcentoApp(b.slice(base.length)).trim())) (bancos[b] = bancos[b] || { base, n: 0 }).n++;
+  });
+  // Possíveis duplicados (mesma conta, tipo, valor e dia).
+  let ign = []; try { ign = JSON.parse(localStorage.getItem('apg-dup-ign')) || []; } catch (e) { /* sem armazenamento */ }
+  const grupos = new Map();
+  // Mesma "chave" do estabelecimento (sem números): Pix do mesmo valor para pessoas diferentes não conta como duplicado.
+  ls.forEach(l => { const k = [l.banco || '', l.meio || '', l.tipo, l.valor.toFixed(2), l.data, chaveMov(l.desc)].join('|'); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(l); });
+  const dups = [...grupos.values()].filter(g => g.length > 1 && !ign.includes(g.map(l => l.id).sort().join('+')));
+  // Categorias com o mesmo nome escrito diferente.
+  const norm = n => semAcentoApp(n).replace(/[^a-z0-9]/g, '');
+  const porNorm = new Map();
+  const nomes = new Set([...listaCategorias().map(c => c.nome), ...ls.map(l => l.categoria).filter(Boolean)]);
+  nomes.forEach(n => { const k = norm(n); if (!k) return; if (!porNorm.has(k)) porNorm.set(k, []); porNorm.get(k).push(n); });
+  const catsIguais = [...porNorm.values()].filter(g => g.length > 1)
+    .map(g => g.map(nome => ({ nome, n: ls.filter(l => l.categoria === nome).length })).sort((a, b) => b.n - a.n));
+  return { fatura, pix, bancos, dups, catsIguais };
+}
+
+function vArrumar() {
+  const a = achadosArrumar();
+  const lista = (ls, extra) => `<details><summary class="muted small">Ver ${ls.length}</summary>${ls.map(l => `<div class="pl-linha pl-sub"><span>${esc(l.desc)}
+    <small>${fmtData(l.data)} · ${esc(l.banco || 'à mão')}${l.meio === 'credito' ? ' (cartão)' : ''} · ${esc(l.categoria)}${extra ? extra(l) : ''}</small></span>
+    <b class="${l.tipo === 'receita' ? 'pos' : ''}">${l.tipo === 'receita' ? '+' : '−'}${din(l.valor)}</b></div>`).join('')}</details>`;
+  const ok = txt => `<p class="arr-ok">✓ ${txt}</p>`;
+  const fatDesp = a.fatura.filter(l => l.tipo === 'despesa'), fatRec = a.fatura.filter(l => l.tipo === 'receita');
+  const pixLancs = a.pix.flatMap(p => [p.rec, p.par].filter(Boolean));
+  const nBancos = Object.values(a.bancos).reduce((s, x) => s + x.n, 0);
+  return `
+    <button class="btn mini voltar" data-a="aba" data-v="mais">${IC.voltar} Mais</button>
+    <h1 style="margin-top:10px">🧹 Arrumar dados</h1>
+    <p class="sub">O que está contando duas vezes ou repetido. Cada correção mostra antes o que muda; dá para desfazer editando o lançamento.</p>
+    <div class="arr-grade">
+      <section class="card"><h2>💳 Pagamento de fatura</h2>
+        <p class="muted small">As compras do cartão já entram uma a uma. O pagamento da fatura (saída na conta) e o "pagamento recebido" no cartão
+          não são gasto nem receita: viram <b>Transferência entre contas</b>.</p>
+        ${a.fatura.length ? `<div class="pl-linha"><span>Saídas da conta<small>contando como despesa</small></span><b>${fatDesp.length} · ${din(soma(fatDesp, l => l.valor))}</b></div>
+          <div class="pl-linha"><span>Entradas no cartão<small>contando como receita</small></span><b>${fatRec.length} · ${din(soma(fatRec, l => l.valor))}</b></div>
+          ${lista(a.fatura)}
+          <button class="btn pri" data-a="arrFatura">Corrigir ${a.fatura.length}</button>` : ok('Nada a corrigir.')}
+      </section>
+      <section class="card"><h2>⚡ Pix no Crédito</h2>
+        <p class="muted small">Pix pago com o cartão aparece 3 vezes: o Pix saindo da conta, o "Crédito liberado" entrando e a compra no cartão
+          ("Pix cred…"). O gasto de verdade é o do cartão; os dois da conta viram <b>Transferência entre contas</b>.</p>
+        ${a.pix.length ? `<div class="pl-linha"><span>Casos<small>${a.pix.filter(p => !p.par).length ? `${a.pix.filter(p => !p.par).length} sem o Pix da conta (só o crédito liberado)` : 'cada um com o Pix da conta'}</small></span><b>${a.pix.length} · ${din(soma(a.pix, p => p.rec.valor))}</b></div>
+          ${lista(pixLancs)}
+          <button class="btn pri" data-a="arrPix">Corrigir ${pixLancs.length} lançamento${pixLancs.length === 1 ? '' : 's'}</button>` : ok('Nada a corrigir.')}
+      </section>
+      <section class="card"><h2>🏦 Nome do banco</h2>
+        <p class="muted small">O tipo (conta ou cartão) já fica guardado à parte; no nome do banco basta o banco. Ajuda a Conta corrente e as buscas.</p>
+        ${nBancos ? `${Object.entries(a.bancos).map(([b, x]) => `<div class="pl-linha pl-sub"><span>${esc(b)} → <b>${esc(x.base)}</b></span><b>${x.n}</b></div>`).join('')}
+          <button class="btn pri" data-a="arrBancos">Corrigir ${nBancos}</button>` : ok('Nomes de banco certinhos.')}
+      </section>
+      <section class="card"><h2>🏷️ Categorias repetidas</h2>
+        <p class="muted small">O mesmo nome escrito de jeitos diferentes. Escolha qual fica: os lançamentos das outras vão para ela.</p>
+        ${a.catsIguais.length ? a.catsIguais.map(g => `<div class="arr-cats">${g.map(c => `<span>${esc(c.nome)} <small class="muted">(${c.n})</small></span>`).join(' · ')}
+          <div class="acoes">${g.map(c => `<button class="btn mini" data-a="arrJuntarCat" data-v="${esc(c.nome)}">Ficar com "${esc(c.nome)}"</button>`).join('')}</div></div>`).join('')
+          : ok('Sem categorias repetidas.')}
+        <p class="muted small" style="margin:10px 0 0">Para juntar categorias diferentes (ex.: "Gatos" e "Areia/Ração Gatos"), abra a categoria em
+          <button class="link" data-a="aba" data-v="categorias">Categorias</button> e use "Mover lançamentos". Lá também aparecem as usadas sem cadastro.</p>
+      </section>
+      <section class="card arr-largo"><h2>👯 Possíveis duplicados</h2>
+        <p class="muted small">Mesma conta, mesmo valor, mesmo dia. Pode ser cobrança repetida de verdade (ex.: duas tarifas) — confira no banco antes de apagar.</p>
+        ${a.dups.length ? a.dups.slice(0, 30).map(g => `<div class="arr-dup">${g.map(l => `<div class="pl-linha pl-sub"><span>${esc(l.desc)}
+            <small>${fmtData(l.data)} · ${esc(l.banco || 'à mão')} · ${esc(l.categoria)}${l.bruto && l.bruto !== l.desc ? ' · ' + esc(l.bruto.slice(0, 50)) : ''}</small></span>
+            <b>${din(l.valor)}</b><button class="x" data-a="arrApagar" data-v="${esc(l.id)}" title="Apagar este">🗑</button></div>`).join('')}
+          <button class="link" data-a="arrNaoDup" data-v="${esc(g.map(l => l.id).sort().join('+'))}">Não é duplicado</button></div>`).join('')
+          : ok('Nenhum possível duplicado.')}
+      </section>
+    </div>`;
+}
+
+function corrigirComConfirmacao(ls, texto, aplicar) {
+  if (!ls.length || !confirm(`${texto}\n\n${ls.length} lançamento${ls.length === 1 ? '' : 's'} ${ls.length === 1 ? 'vai' : 'vão'} mudar. Continuar?`)) return;
+  ls.forEach(aplicar);
+  reagir('feliz', 'Arrumadinho! 🧹');
+}
+const acoesArrumar = {
+  arrFatura: () => corrigirComConfirmacao(achadosArrumar().fatura, 'Pagamentos de fatura → Transferência entre contas (saem de receitas e despesas).', l => { l.categoria = TRANSF; }),
+  arrPix: () => corrigirComConfirmacao(achadosArrumar().pix.flatMap(p => [p.rec, p.par].filter(Boolean)), 'Pix no Crédito: o Pix da conta e o "crédito liberado" → Transferência entre contas. Fica só a compra no cartão.', l => { l.categoria = TRANSF; }),
+  arrBancos: () => {
+    const b = achadosArrumar().bancos;
+    corrigirComConfirmacao(db.lancamentos.filter(l => b[l.banco]), Object.entries(b).map(([de, x]) => `"${de}" → "${x.base}"`).join('\n'), l => { l.banco = b[l.banco].base; });
+    // A importação do banco passa a usar o nome novo.
+    const mem = lerMemPluggy(); Object.values(mem.contas || {}).forEach(c => { if (b[c.banco]) c.banco = b[c.banco].base; }); gravarMemPluggy(mem);
+  },
+  arrJuntarCat: fica => {
+    const g = achadosArrumar().catsIguais.find(x => x.some(c => c.nome === fica)); if (!g) return;
+    const outras = g.filter(c => c.nome !== fica).map(c => c.nome);
+    corrigirComConfirmacao(db.lancamentos.filter(l => outras.includes(l.categoria)), `Juntar ${outras.map(n => `"${n}"`).join(', ')} em "${fica}".`, l => { l.categoria = fica; });
+    // Apaga o cadastro das que sumiram (as padrão ganham a marca de excluída).
+    listaCategorias().filter(c => outras.includes(c.nome)).forEach(c => {
+      db.categorias = (db.categorias || []).filter(x => x.id !== c.id);
+      if (c.padrao) db.categorias.push({ id: c.id, excluida: true });
+    });
+  },
+  arrApagar: v => {
+    const l = db.lancamentos.find(x => x.id === v); if (!l) return;
+    if (!confirm(`Apagar "${l.desc}" de ${fmtData(l.data)} (${brl(l.valor)})?`)) return;
+    db.lancamentos = db.lancamentos.filter(x => x.id !== v);
+  },
+  arrNaoDup: v => { try { const ign = JSON.parse(localStorage.getItem('apg-dup-ign')) || []; ign.push(v); localStorage.setItem('apg-dup-ign', JSON.stringify(ign.slice(-300))); } catch (e) { /* sem armazenamento */ } },
+};

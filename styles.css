@@ -1365,3 +1365,14 @@ button.chip.ativo { background: var(--ink); color: var(--ink-text); border-color
 .prev-linha > span { flex: 1; min-width: 0; }
 .prev-linha > b { margin-left: auto; text-align: right; }
 .prev-linha > svg { margin-left: 4px; }
+
+/* ---------- 🧹 Arrumar dados ---------- */
+.arr-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; align-items: start; }
+.arr-grade .card > .btn { margin-top: 12px; }
+.arr-largo { grid-column: 1 / -1; }
+.arr-ok { margin: 6px 0 0; color: var(--green); font-weight: 600; }
+.arr-cats { padding: 10px 0; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
+.arr-cats .acoes { display: flex; flex-wrap: wrap; gap: 6px; }
+.arr-dup { padding: 8px 0 10px; border-bottom: 1px solid var(--line); }
+.arr-dup .pl-linha { gap: 8px; }
+.arr-dup .link { font-size: 13px; }

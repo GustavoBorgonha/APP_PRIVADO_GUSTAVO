@@ -266,9 +266,9 @@ function render() {
   if (App.modo === 'carregando') { $('#app').innerHTML = `<div class="carregando">${panda()}Carregando seus dados…</div>`; return; }
   if (App.modo === 'login') { $('#app').innerHTML = vLogin(); return; }
   const abaMenu = ['categorias', 'revisao', 'contas', 'agenda'].includes(ui.aba) ? 'financas' : ['cidades', 'cotacoes'].includes(ui.aba) ? 'planos'
-    : ['extratos', 'dados'].includes(ui.aba) ? 'mais' : ui.aba === 'compras' ? 'calendario' : ui.aba;
+    : ['extratos', 'dados', 'arrumar'].includes(ui.aba) ? 'mais' : ui.aba === 'compras' ? 'calendario' : ui.aba;
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('ativo', b.dataset.v === abaMenu));
-  const views = { mais: vMais, inicio: vInicio, financas: vFinancas, extratos: vExtratos, planos: vPlanos, dados: vDados, categorias: vCategorias, cidades: vCidades, revisao: vRevisao, contas: vContas, agenda: vAgenda, calendario: vCalendario, cotacoes: vCotacoes, compras: vCompras };
+  const views = { mais: vMais, inicio: vInicio, financas: vFinancas, extratos: vExtratos, planos: vPlanos, dados: vDados, categorias: vCategorias, cidades: vCidades, revisao: vRevisao, contas: vContas, agenda: vAgenda, calendario: vCalendario, cotacoes: vCotacoes, compras: vCompras, arrumar: vArrumar };
   const tela = ui.aba + '|' + (ui.aba === 'planos' ? ui.plano || '' : ui.aba === 'extratos' && ui.naTriagem ? 'triagem' : ui.aba === 'extratos' ? ui.lote || '' : '');
   const trocou = tela !== render.tela; render.tela = tela;
   const app = $('#app');
@@ -422,6 +422,7 @@ function vMais() {
         ${item('agenda', '📅', 'Lançamentos futuros', 'Contas a pagar e a receber agendadas')}
         ${item('revisao', '🔎', 'Revisar categorias', 'Arrumar categorias de um período')}
         ${item('categorias', '🏷️', 'Categorias', 'Criar, editar e escolher ícones')}
+        ${item('arrumar', '🧹', 'Arrumar dados', 'Fatura e Pix contando duas vezes, duplicados, nomes repetidos')}
       </section>
       <section class="card mais-lista"><h2>Planejamento</h2>
         ${item('compras', '🛒', 'Lista de compras', 'Com sugestões pelo que vocês costumam comprar')}
@@ -1622,7 +1623,7 @@ ${usados.length === 1 ? 'O lançamento que usa' : `Os ${usados.length} lançamen
   },
 };
 
-Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes, acoesIA, acoesPluggy, acoesChat, acoesCompras, acoesPrevisao);
+Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes, acoesIA, acoesPluggy, acoesChat, acoesCompras, acoesPrevisao, acoesArrumar);
 
 document.addEventListener('click', e => {
   // Fecha o menu "⋯ Mais" ao clicar fora dele.

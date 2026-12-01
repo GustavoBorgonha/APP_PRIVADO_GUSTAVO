@@ -211,6 +211,12 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   **Resumo da semana** (`resumoSemana`): vai em `pacoteAvisos().semana` para a ponte; no domingo às 19h (`HORA_SEMANA`, `resumoDaSemana`,
   teste `testarResumoSemana`) o Telegram recebe total da semana × média das 4 anteriores, categorias, maiores gastos, previsão e planos
   (só se o app foi aberto nos últimos 3 dias).
+- `arrumar.js` — **🧹 Arrumar dados** (aba interna `arrumar`, em Mais; `achadosArrumar`/`vArrumar`): corrige com 1 toque (confirmando antes)
+  o que conta duas vezes: pagamento de fatura com cartão lançado (`ehFaturaLanc`: saída "pagamento fatura" na conta, "pagamento on line/
+  recebido" no cartão) e Pix no Crédito do Inter (`ehCreditoPixNoCredito` + `pixDaContaDoCredito`: o Pix da conta e o "Crédito liberado"
+  se anulam; o gasto é o "Pix cred…" do cartão) → `TRANSF`; banco com o tipo no nome ("Inter Debito" → "Inter", também na memória da
+  Pluggy); possíveis duplicados (mesma conta/tipo/valor/dia/`chaveMov`; "Não é duplicado" em `apg-dup-ign`); categorias com o mesmo
+  nome escrito diferente (juntar). As regras de fatura e Pix no Crédito também rodam na importação automática (`importarDoBanco`).
 - `cidades.js` + `planilha-config.js` — tela "Cidades de SC" (aba interna `cidades`, entrada pelo cartão em
   Planos), espelho da planilha do Google "Cidades_SC_visitadas" (aba Cidades). A planilha é a fonte: o app
   fala com ela por uma ponte em Apps Script (`apps-script/Codigo.gs`, publicada como App da Web; a URL vai em

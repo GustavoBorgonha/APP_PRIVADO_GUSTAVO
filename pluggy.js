@@ -102,6 +102,7 @@ async function importarDoBanco(manual, opts = {}) {
         const r = await transacoesDaConta(c, opc, opts.de || s.de, hoje());
         pendentes += r.pendentes || 0;
         const t = { ...opc, lote, arquivo, em: hoje(), meta: r.meta };
+        const pixCred = r.itens.filter(i => i.estado === 'pendente' && ehCreditoPixNoCredito(i));
         r.itens.filter(i => i.estado === 'pendente').forEach(i => {
           const igual = l => !usados.has(l.id) && l.tipo === i.tipo && Math.abs(l.valor - i.valor) < 0.005 && Math.abs(diasEntre(l.data, i.data)) <= 1;
           const aMao = db.lancamentos.find(l => !l.origem && igual(l));
@@ -123,10 +124,15 @@ async function importarDoBanco(manual, opts = {}) {
           i.titular = opc.titular;
           // Pagamento de fatura com o cartão também conectado: as compras já entram uma a uma pelo cartão, então o pagamento
           // (saída na conta e "pagamento recebido" no cartão) vira transferência entre contas e não conta duas vezes no saldo.
-          if (temCartao && ehPagamentoFatura(i)) i.categoria = TRANSF;
+          if (temCartao && (ehPagamentoFatura(i) || ehFaturaLanc({ ...i, meio: opc.meio }))) i.categoria = TRANSF;
+          // Pix no Crédito: o "crédito liberado" e o Pix que sai da conta se anulam (o gasto é a compra no cartão).
+          if (ehCreditoPixNoCredito(i) || (i.tipo === 'despesa' && opc.meio !== 'credito' && /^pix|pix enviado/.test(textoLanc(i)) &&
+            pixCred.some(pc => pc.data === i.data && Math.abs(pc.valor - i.valor) < 0.005))) i.categoria = TRANSF;
           confirmarItem(i, t); n++;
         });
         lembrarConta(c, opc, hoje());
+        // Pix da conta que entrou numa importação anterior e só agora ganhou o "crédito liberado".
+        pixCred.forEach(pc => { const par = pixDaContaDoCredito({ ...pc, banco: opc.banco }, db.lancamentos); if (par) par.categoria = TRANSF; });
       } catch (e) { erros.push(`${nomeContaPl(c)}: ${msgErroPonte(e)}`); }
     }
   } catch (e) { erros.push(msgErroPonte(e)); }

@@ -1176,7 +1176,9 @@ async function bancosECartoes(navegador, url, erros) {
       novas: { acc1: { n: 3, nome: 'BANCO INTER' } } };
     if (pedido.acao === 'pluggy' && pedido.tipo === 'transacoes') corpo = { ok: true, transacoes: pedido.conta === 'acc1'
       ? [{ id: 'b1', data: dia(-1) + 'T15:00:00.000Z', desc: 'COMPRA MERCADINHO XYZ', raw: '', tipo: 'DEBIT', valor: -80, saldo: 900, status: 'POSTED', categoria: 'Groceries', cnae: '4711302' },
-        { id: 'b2', data: dia(-3) + 'T12:00:00.000Z', desc: 'PAGAMENTO DE FATURA CARTAO INTER', raw: '', tipo: 'DEBIT', valor: -900, saldo: 980, status: 'POSTED' }]
+        { id: 'b2', data: dia(-3) + 'T12:00:00.000Z', desc: 'PAGAMENTO DE FATURA CARTAO INTER', raw: '', tipo: 'DEBIT', valor: -900, saldo: 980, status: 'POSTED' },
+        { id: 'b3', data: dia(-4) + 'T12:00:00.000Z', desc: 'PIX ENVIADO', raw: '', tipo: 'DEBIT', valor: -34.95, status: 'POSTED', metodo: 'PIX', recebedor: 'UBER DO BRASIL' },
+        { id: 'b4', data: dia(-4) + 'T12:00:00.000Z', desc: 'Crédito liberado - Pix No Crédito', raw: '', tipo: 'CREDIT', valor: 34.95, status: 'POSTED' }]
       : [{ id: 'c1', data: dia(-2) + 'T00:00:00.000Z', desc: 'LOJA DE SAPATOS', raw: '', tipo: 'DEBIT', valor: 150, status: 'POSTED', parcela: 2, parcelas: 5, loja: 'Loja de Sapatos' },
         { id: 'c2', data: dia(-3) + 'T00:00:00.000Z', desc: 'PAGAMENTO RECEBIDO', raw: '', tipo: 'CREDIT', valor: 900, status: 'POSTED' }] };
     r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(corpo) });
@@ -1196,9 +1198,12 @@ async function bancosECartoes(navegador, url, erros) {
   await p.waitForFunction(() => db.lancamentos.some(l => l.origem === 'pluggy:b2') && db.lancamentos.some(l => l.origem === 'pluggy:c2'));
   confere(await p.evaluate(() => ['pluggy:b2', 'pluggy:c2'].every(o => !contaNoSaldo(db.lancamentos.find(l => l.origem === o)))),
     'pagamento da fatura (na conta e no cartão) vira transferência entre contas: as compras do cartão não contam duas vezes');
+  await p.waitForFunction(() => ['pluggy:b3', 'pluggy:b4'].every(o => db.lancamentos.some(l => l.origem === o)));
+  confere(await p.evaluate(() => ['pluggy:b3', 'pluggy:b4'].every(o => !contaNoSaldo(db.lancamentos.find(l => l.origem === o)))),
+    'Pix no Crédito importado: o Pix da conta e o crédito liberado viram transferência');
   confere(sap.desc.includes('(2/5)') && sap.parcela === 2 && sap.parcelas === 5, 'parcela do cartão vem na descrição e guardada');
   confere(pedidos.filter(x => x.tipo === 'transacoes').every(x => x.marcar === true), 'avisa a ponte que buscou até hoje (o aviso diário recomeça dali)');
-  await p.waitForSelector('.comp >> text=4 lançamentos do banco hoje');
+  await p.waitForSelector('.comp >> text=6 lançamentos do banco hoje');
   confere(await p.isVisible('.comp >> text=Fatura GOLD'), 'Início mostra o que entrou do banco e a fatura que vence logo');
   await p.click('.nav >> text=Finanças');
   await p.waitForSelector('.pl-bancos');
@@ -1340,6 +1345,52 @@ async function previsaoEMetas(navegador, url, erros) {
   await ctx.close();
 }
 
+// 🧹 Arrumar dados: fatura e Pix no Crédito contando duas vezes, nome do banco, duplicados e categorias repetidas.
+async function arrumarDados(navegador, url, erros) {
+  console.log('Arrumar dados');
+  const ctx = await navegador.newContext();
+  await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = null;' }));
+  const p = await ctx.newPage();
+  p.on('pageerror', e => erros.push('arrumar: ' + e.message));
+  p.on('dialog', d => d.accept());
+  await p.goto(url);
+  await p.evaluate(() => {
+    const L = (id, tipo, valor, data, banco, meio, desc, categoria, bruto) => db.lancamentos.push({ id, tipo, valor, data, banco, meio, desc, categoria, bruto: bruto || desc.toUpperCase(), titular: 'Gustavo' });
+    L('c1', 'despesa', 300, '2026-10-10', 'Inter Crédito', 'credito', 'Loja', 'Compras');
+    L('f1', 'despesa', 1000, '2026-11-05', 'Inter Debito', 'debito', 'Pagamento Fatura Cartão Inter', 'Cartão de crédito', 'Pagamento efetuado - Pagamento Fatura - Cartão');
+    L('f2', 'receita', 1000, '2026-11-05', 'Inter Crédito', 'credito', 'Pagamento on line', 'Pagamento Fatura', 'PAGAMENTO ON LINE');
+    L('p1', 'despesa', 34.95, '2026-10-28', 'Inter Debito', 'debito', 'Pix: Uber do Brasil', 'Transporte', 'Pix enviado - Uber do Brasil');
+    L('p2', 'receita', 34.95, '2026-10-28', 'Inter Debito', 'debito', 'Pix no Crédito', 'Pix no Crédito', 'Crédito liberado - Pix No Crédito');
+    L('p3', 'despesa', 34.95, '2026-10-28', 'Inter Crédito', 'credito', 'Pix cred a vista uber', 'Transporte', 'PIX CRED A VISTA UBER');
+    L('t1', 'despesa', 18.65, '2026-11-25', 'Bradesco', 'debito', 'Padronizado Prioritarios I - Docto: 1102', 'Tarifas bancárias');
+    L('t2', 'despesa', 18.65, '2026-11-25', 'Bradesco', 'debito', 'Padronizado Prioritarios I - Docto: 3112', 'Tarifas bancárias');
+    L('x1', 'receita', 8.99, '2026-07-17', 'Inter Debito', 'debito', 'Pix: Kaue', 'Reembolso');
+    L('x2', 'receita', 8.99, '2026-07-17', 'Inter Debito', 'debito', 'Pix: Rafael', 'Reembolso');
+    L('r1', 'despesa', 10, '2026-09-01', 'Inter Debito', 'debito', 'Rifa', 'Rifas/ Apostas');
+    L('r2', 'despesa', 20, '2026-09-02', 'Inter Debito', 'debito', 'Rifa 2', 'Rifas/Apostas');
+    L('r3', 'despesa', 30, '2026-09-03', 'Inter Debito', 'debito', 'Rifa 3', 'Rifas/Apostas');
+    salvar(); render(); });
+  await abrirMais(p, 'arrumar');
+  await p.waitForSelector('h1:has-text("Arrumar dados")');
+  const cat = id => p.evaluate(i => db.lancamentos.find(l => l.id === i).categoria, id);
+  await p.click('[data-a=arrFatura]');
+  confere(await cat('f1') === 'Transferência entre contas' && await cat('f2') === 'Transferência entre contas' && await cat('c1') === 'Compras',
+    'pagamento da fatura (conta e cartão) vira transferência; as compras do cartão continuam');
+  await p.click('[data-a=arrPix]');
+  confere(await cat('p1') === 'Transferência entre contas' && await cat('p2') === 'Transferência entre contas' && await cat('p3') === 'Transporte',
+    'Pix no Crédito: o Pix da conta e o crédito liberado viram transferência; fica a compra no cartão');
+  await p.click('[data-a=arrBancos]');
+  confere(await p.evaluate(() => db.lancamentos.every(l => ['Inter', 'Bradesco'].includes(l.banco))), '"Inter Debito"/"Inter Crédito" viram "Inter" (o tipo continua guardado)');
+  const dupTxt = await p.textContent('.arr-largo');
+  confere(dupTxt.includes('Docto: 1102') && dupTxt.includes('Docto: 3112') && !dupTxt.includes('Pix: Kaue'), 'mostra possíveis duplicados (mesma conta, valor e dia), sem confundir Pix de pessoas diferentes');
+  await p.click('[data-a=arrApagar][data-v=t2]');
+  confere(await p.evaluate(() => !db.lancamentos.some(l => l.id === 't2')), 'dá para apagar o duplicado');
+  await p.click('[data-a=arrJuntarCat][data-v="Rifas/Apostas"]');
+  confere(await p.evaluate(() => db.lancamentos.filter(l => l.id.startsWith('r')).every(l => l.categoria === 'Rifas/Apostas')), 'junta categorias com o mesmo nome escrito diferente');
+  confere(await p.isVisible('text=Nada a corrigir.') && await p.isVisible('text=Nenhum possível duplicado.'), 'depois de arrumar, a tela mostra que está tudo certo');
+  await ctx.close();
+}
+
 (async () => {
   await new Promise(ok => servidor.listen(0, '127.0.0.1', ok));
   const url = `http://127.0.0.1:${servidor.address().port}/`;
@@ -1362,6 +1413,7 @@ async function previsaoEMetas(navegador, url, erros) {
     await bancosECartoes(navegador, url, erros);
     await listaDeCompras(navegador, url, erros);
     await previsaoEMetas(navegador, url, erros);
+    await arrumarDados(navegador, url, erros);
     if (erros.length) throw new Error('Erros de JavaScript na página:\n' + erros.join('\n'));
     console.log('\nTudo certo ✅');
   } catch (e) {
