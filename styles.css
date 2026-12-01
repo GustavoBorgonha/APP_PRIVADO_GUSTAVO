@@ -1352,3 +1352,11 @@ button.chip.ativo { background: var(--ink); color: var(--ink-text); border-color
   .fin-grade .fin-extrato { order: 4; }
   .fin-grade .fin-cats { order: 5; }
 }
+.prev-linha { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+.prev-linha:hover { background: var(--soft); }
+.prev-linha > svg { width: 14px; height: 14px; color: var(--muted); flex: none; margin-left: -6px; }
+.prev-cats { display: grid; }
+.prev-cat { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.prev-cat > span { display: flex; flex-direction: column; min-width: 0; }
+.prev-cat small { color: var(--muted); font-size: 12px; }
+.prev-cat b { font-variant-numeric: tabular-nums; white-space: nowrap; }

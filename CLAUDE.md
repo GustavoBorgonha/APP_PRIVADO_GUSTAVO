@@ -202,7 +202,9 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   dia. A lista mostra o último preço; "🏷️ Preços na última nota" (`cartaoPrecos`/`variacaoPreco`) mostra o que subiu/desceu ≥ 5%.
 - `previsao.js` — sem IA: **📈 previsão do fim do mês** (`previsaoMes`/`cartaoPrevisao`, no topo da coluna direita de Finanças e chip no Início):
   saldo do mês até hoje + agendados pendentes do mês − parcelas que ainda caem − gasto do dia a dia (média diária dos últimos ≤ 90 dias, sem
-  fixos/agendados/parcelas/fatura; precisa de ≥ 14 dias) × dias que faltam. **Meta mensal dos planos** (`metaDoMes`/`linhaMetaDoMes`): o que
+  fixos/agendados/parcelas/fatura; precisa de ≥ 14 dias) × dias que faltam. Cada linha da previsão abre o detalhe (`modalPrevisao`: saldo por categoria,
+  agendados, parcelas, dia a dia); no dia a dia dá para desmarcar categorias (`apg-prev-fora`, por aparelho, padrão "Investimentos") e
+  marcar gastos fora da rotina (`foraPrevisao: true` no lançamento) — `mudouPrevisao` no "change" geral. **Meta mensal dos planos** (`metaDoMes`/`linhaMetaDoMes`): o que
   faltava no começo do mês ÷ meses até a data; aparece no cartão/tela do plano e nos compromissos do Início ("Guardar R$ X para…").
   **Resumo da semana** (`resumoSemana`): vai em `pacoteAvisos().semana` para a ponte; no domingo às 19h (`HORA_SEMANA`, `resumoDaSemana`,
   teste `testarResumoSemana`) o Telegram recebe total da semana × média das 4 anteriores, categorias, maiores gastos, previsão e planos

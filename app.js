@@ -1622,7 +1622,7 @@ ${usados.length === 1 ? 'O lançamento que usa' : `Os ${usados.length} lançamen
   },
 };
 
-Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes, acoesIA, acoesPluggy, acoesChat, acoesCompras);
+Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes, acoesIA, acoesPluggy, acoesChat, acoesCompras, acoesPrevisao);
 
 document.addEventListener('click', e => {
   // Fecha o menu "⋯ Mais" ao clicar fora dele.
@@ -1660,6 +1660,7 @@ document.addEventListener('change', e => {
   const el = e.target, c = el.dataset.c; if (!c) return;
   if (mudouConfigBanco(el)) { render(); return; }
   if (mudouCompra(el)) { salvar(); render(); return; }
+  if (mudouPrevisao(el)) { salvar(); render(); const r = $('#modal-body .prev-cats'); const y = r ? $('#modal-body').parentElement.scrollTop : 0; modalPrevisao('dia'); $('#modal-body').parentElement.scrollTop = y; return; }
   const p = el.dataset.p && plano(el.dataset.p);
   if (c === 'mes' && el.value) ui.mes = el.value;
   else if (c === 'filtro') ui.filtro = el.value;
