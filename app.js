@@ -505,8 +505,8 @@ function vFinancas() {
           <button data-a="exportarCSV">📤 Exportar planilha</button>
         </div></details>
     </div>
-    <div class="cols-2" style="grid-template-columns:1.7fr 1fr">
-      <div class="card">
+    <div class="cols-2 fin-grade" style="grid-template-columns:1.7fr 1fr">
+      <div class="card fin-extrato">
         <div class="topo secao"><h2>${buscando ? 'Busca' : 'Extrato'}</h2>
           <div class="filtros">${[['todos', 'Tudo'], ['receita', 'Receitas'], ['despesa', 'Despesas']].map(([f, r]) =>
             `<button class="${ui.filtro === f ? 'on' : ''}" data-a="filtro" data-v="${f}">${r}</button>`).join('')}</div></div>
@@ -521,7 +521,7 @@ function vFinancas() {
       <div class="col-dir">
       ${cartaoPrevisao()}
       ${cartaoBancos()}
-      <div class="card"><h2>Para onde foi o dinheiro</h2>
+      <div class="card fin-cats"><h2>Para onde foi o dinheiro</h2>
         ${cats.length ? `<div class="pilha">${cats.map(([c, v], i) => `<i class="c${i % 8}" style="flex:${v}" title="${esc(c)}"></i>`).join('')}</div>` +
         cats.map(([c, v], i) => `<div class="cat"><span class="ponto c${i % 8}"></span><span>${iconeCat(c, 'despesa')} ${esc(c)}</span>
           <span class="muted small">${(v / des * 100).toFixed(0)}%</span><span class="small">${din(v)}</span></div>`).join('')
