@@ -4,7 +4,7 @@ Objetivo: o Claude (no claude.ai, no app de celular/desktop e no Claude Code) po
 buscar lançamentos, recategorizar em lote, corrigir descrições, criar/apagar lançamentos, mexer em planos e na lista de
 compras — direto pela conversa, com segurança e sem sair do plano grátis.
 
-Status: **planejado, não implementado.**
+Status: **adiado pelo Gustavo (dez/2026)** — só o plano, nada implementado. Não retomar sem ele pedir.
 
 ---
 

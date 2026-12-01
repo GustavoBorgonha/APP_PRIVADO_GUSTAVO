@@ -247,6 +247,6 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
 - Manter sem dependências e sem etapa de build.
 - O Gustavo não é programador experiente: explique os passos de configuração de forma simples.
 - Guia de configuração (Firebase, Cloudflare): `CONFIGURAR.md`.
-- Próximo grande passo planejado: **MCP para o Claude ler e organizar os registros** — ver `PLANO-MCP.md` (Worker separado
-  no Cloudflare + Firestore via conta de serviço, ferramentas com `simular`/registro/desfazer).
+- MCP para o Claude organizar os registros: **adiado pelo Gustavo** (dez/2026) — só o plano em `PLANO-MCP.md`; não retomar
+  nem sugerir sem ele pedir.
 - Arquivo novo que não deve ir para o site? Adicione no `.assetsignore`.
