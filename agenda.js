@@ -65,7 +65,7 @@ function linhaOcorrencia(o, botoes) {
   return `<div class="mov ag-linha ${atrasado ? 'atrasado' : ''}">
     <span class="mov-ic ${o.a.tipo}">${iconeCat(o.a.categoria, o.a.tipo)}</span>
     <span class="mov-txt" data-a="agEditar" data-v="${esc(o.a.id)}" role="button" tabindex="0"><strong>${esc(o.a.desc)}</strong>
-      <small>${rotuloVencimento(o.data)} · ${esc(o.a.categoria)}${o.a.repete !== 'nao' ? ' · 🔁' : ''}</small></span>
+      <small>${rotuloVencimento(o.data)} · ${esc(nomeCatSub(o.a))}${o.a.repete !== 'nao' ? ' · 🔁' : ''}</small></span>
     <span class="mov-val ${o.a.tipo === 'receita' ? 'pos' : ''}">${o.a.tipo === 'receita' ? '+' : '−'} ${din(o.a.valor)}</span>
     ${botoes ? `<span class="ag-botoes"><button class="btn mini" data-a="agPular" data-v="${esc(o.chave)}">Pular</button>
       <button class="btn mini pri" data-a="agConfirmar" data-v="${esc(o.chave)}">✓ Confirmar</button></span>` : ''}
@@ -143,7 +143,7 @@ function sugestoesRecorrentes() {
     if (new Set(perto.map(l => l.data.slice(0, 7))).size < 3) return;
     const ult = ls.slice().sort((a, b) => b.data.localeCompare(a.data))[0];
     if (ult.data < ativo) return;   // parou de aparecer
-    out.push({ chave: k, desc: ult.desc, valor: Math.round(med * 100) / 100, categoria: ult.categoria, dia: mediana(perto.map(l => +l.data.slice(8))), meses: meses.size });
+    out.push({ chave: k, desc: ult.desc, valor: Math.round(med * 100) / 100, categoria: ult.categoria, subcategoria: ult.subcategoria || '', dia: mediana(perto.map(l => +l.data.slice(8))), meses: meses.size });
   });
   return out.sort((a, b) => b.meses - a.meses || b.valor - a.valor).slice(0, 8);
 }
@@ -180,6 +180,7 @@ function modalAgenda(a, pre) {
       <label class="full">Descrição<input name="desc" required value="${esc(a.desc)}" placeholder="Ex.: Aluguel, Faculdade, Salário"></label>
       <label>Valor (R$)<input name="valor" type="number" step="0.01" min="0" required value="${a.valor}"></label>
       <label>Categoria<span id="ag-cat">${seletorCat('name="categoria"', 'tipo:' + a.tipo, a.categoria || 'Outros')}</span></label>
+      <label>Subcategoria<span id="ag-sub">${campoSub('name="subcategoria"', a.categoria || 'Outros', a.subcategoria, 'ag-sub-dl')}</span></label>
       <div class="full"><span class="rotulo">Quando</span>
         <div class="escolhas quatro">${Object.entries(REPETE).map(([k, r]) => op('repete', k, r, a.repete)).join('')}</div></div>
       <label><span id="ag-rot-inicio">${a.repete === 'nao' ? 'Data' : 'Primeira vez em'}</span><input name="inicio" type="date" required value="${a.inicio}"></label>
@@ -189,7 +190,8 @@ function modalAgenda(a, pre) {
         ${novo ? '' : `<button type="button" class="btn perigo" data-a="agExcluir" data-v="${esc(a.id)}" style="margin-right:auto">Excluir</button>`}
         <button type="button" class="btn" data-a="fecharModal">Cancelar</button><button class="btn pri">Salvar</button></div>
     </form>`, d => {
-    const dados = { tipo: d.tipo === 'receita' ? 'receita' : 'despesa', desc: d.desc.trim(), categoria: d.categoria || 'Outros', valor: Math.abs(parseValor(d.valor)),
+    const sub = String(d.subcategoria || '').trim();
+    const dados = { tipo: d.tipo === 'receita' ? 'receita' : 'despesa', desc: d.desc.trim(), categoria: d.categoria || 'Outros', subcategoria: sub, valor: Math.abs(parseValor(d.valor)),
       inicio: d.inicio, repete: REPETE[d.repete] ? d.repete : 'nao', ate: d.repete === 'nao' ? '' : (d.ate || '') };
     if (!dados.desc || !dados.valor || !dados.inicio) { alert('Preencha descrição, valor e data.'); return false; }
     if (dados.ate && dados.ate < dados.inicio) { alert('A data final precisa ser depois da primeira vez.'); return false; }
@@ -202,6 +204,7 @@ function modalAgenda(a, pre) {
   const f = $('#ag-form');
   f.addEventListener('change', e => {
     if (e.target.name === 'tipo') $('#ag-cat').innerHTML = seletorCat('name="categoria"', 'tipo:' + e.target.value, f.categoria.value);
+    if (e.target.name === 'categoria') $('#ag-sub').innerHTML = campoSub('name="subcategoria"', e.target.value, '', 'ag-sub-dl');
     if (e.target.name === 'repete') {
       $('#ag-ate').hidden = e.target.value === 'nao';
       $('#ag-rot-inicio').textContent = e.target.value === 'nao' ? 'Data' : 'Primeira vez em';
@@ -234,7 +237,7 @@ function modalConfirmarAgenda(chave) {
     if (d.modo === 'marcar' && igual) {
       a.feitos[data] = { estado: 'pago', lancId: igual.id, em: hoje() };
     } else {
-      const l = { id: uid(), tipo: a.tipo, desc: a.desc, categoria: a.categoria, valor: Math.abs(parseValor(d.valor)) || a.valor, data: d.data || data,
+      const l = { id: uid(), tipo: a.tipo, desc: a.desc, categoria: a.categoria, ...(a.subcategoria ? { subcategoria: a.subcategoria } : {}), valor: Math.abs(parseValor(d.valor)) || a.valor, data: d.data || data,
         fixo: a.repete !== 'nao', agendaId: a.id, agendaData: data };
       db.lancamentos.push(l);
       a.feitos[data] = { estado: 'pago', lancId: l.id, em: hoje() };
@@ -246,7 +249,7 @@ function modalConfirmarAgenda(chave) {
 const acoesAgenda = {
   agSugerir: v => {
     const x = sugestoesRecorrentes().find(s => s.chave === v); if (!x) return;
-    modalAgenda(null, { tipo: 'despesa', desc: x.desc, categoria: x.categoria, valor: x.valor, inicio: proximoDia(x.dia), repete: 'mensal', ate: '' });
+    modalAgenda(null, { tipo: 'despesa', desc: x.desc, categoria: x.categoria, subcategoria: x.subcategoria, valor: x.valor, inicio: proximoDia(x.dia), repete: 'mensal', ate: '' });
   },
   agIgnorarSug: v => { try { localStorage.setItem('apg-recorrentes-ign', JSON.stringify([...lerIgnorados(), v])); } catch (e) { /* sem armazenamento */ } },
   agNovo: () => modalAgenda(),

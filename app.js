@@ -318,7 +318,7 @@ function itemExtrato(x, opc = {}) {
   return `<div class="mov" data-a="editarLanc" data-v="${x.id}" role="button" tabindex="0" title="Editar">
     <span class="mov-ic ${x.tipo}">${iconeCat(x.categoria, x.tipo)}</span>
     <span class="mov-txt"><strong>${esc(x.desc)}${x.fixo ? ' <span class="fixo" title="Lançamento fixo">🔁</span>' : ''}</strong>
-      <small>${esc(x.categoria)}${opc.data ? ' · ' + fmtData(x.data).slice(0, 5) : ''}${x.cidade ? ' · 📍 ' + esc(x.cidade) : ''}${rotuloOrigem(x) ? ' · ' + esc(rotuloOrigem(x)) : ''}</small></span>
+      <small>${esc(nomeCatSub(x))}${opc.data ? ' · ' + fmtData(x.data).slice(0, 5) : ''}${x.cidade ? ' · 📍 ' + esc(x.cidade) : ''}${rotuloOrigem(x) ? ' · ' + esc(rotuloOrigem(x)) : ''}</small></span>
     <span class="mov-val ${ehTransf(x) ? 'transf' : x.tipo === 'receita' ? 'pos' : ''}" ${ehTransf(x) ? 'title="Transferência: não entra no saldo"' : ''}>${x.tipo === 'receita' ? '+' : '−'} ${din(x.valor)}</span>
     ${opc.apagar ? `<button class="x" data-a="apagarLanc" data-v="${x.id}" title="Apagar" aria-label="Apagar lançamento">✕</button>` : ''}
   </div>`;
@@ -436,7 +436,7 @@ function vMais() {
 }
 // Busca de lançamentos: todas as palavras precisam aparecer (sem acento); número também casa com o valor ("45,90", "45.9", "1.234").
 function casaBusca(x, termo) {
-  const txt = semAcentoApp(`${x.desc} ${x.bruto || ''} ${x.categoria} ${x.banco || ''} ${x.titular || ''} ${fmtData(x.data)}`);
+  const txt = semAcentoApp(`${x.desc} ${x.bruto || ''} ${x.categoria} ${x.subcategoria || ''} ${x.banco || ''} ${x.titular || ''} ${fmtData(x.data)}`);
   return semAcentoApp(termo).split(/\s+/).filter(Boolean).every(w => {
     if (/^\d[\d.,]*$/.test(w)) {
       const n = parseValor(w);
@@ -546,6 +546,7 @@ function cartaoTriagem(i) {
     <div class="tri-campos">
       <label class="larga">Descrição<input ${campo('desc')} value="${esc(i.desc)}"></label>
       <label>Categoria${seletorCat(campo('categoria'), 'tipo:' + i.tipo, i.categoria || 'Outros')}</label>
+      <label>Subcategoria${campoSub(campo('subcategoria'), i.categoria || 'Outros', i.subcategoria ?? subPeloHistorico(i), 'tri-sub-' + esc(i.id))}</label>
       <label>Tipo<select ${campo('tipo')}>
         <option value="despesa" ${i.tipo === 'despesa' ? 'selected' : ''}>Despesa</option>
         <option value="receita" ${i.tipo === 'receita' ? 'selected' : ''}>Receita</option></select></label>
@@ -602,7 +603,8 @@ function confirmarItem(i, t = ui.triagem) {
     lote: t.lote, loteArquivo: t.arquivo, loteEm: t.em };
   if (typeof i.saldoBanco === 'number') l.saldoBanco = i.saldoBanco;
   if (typeof i.seq === 'number') l.seq = i.seq;
-  ['parcela', 'parcelas', 'catBanco', 'cnae', 'contaPluggy'].forEach(k => { if (i[k]) l[k] = i[k]; });   // dados extras da Pluggy   // ordem real dentro do extrato (para o saldo do dia bater)   // saldo depois do movimento, como o banco informou
+  ['parcela', 'parcelas', 'catBanco', 'cnae', 'contaPluggy'].forEach(k => { if (i[k]) l[k] = i[k]; });   // dados extras da Pluggy
+  const sub = i.subcategoria ?? subPeloHistorico(l); if (sub) l.subcategoria = sub;   // ordem real dentro do extrato (para o saldo do dia bater)   // saldo depois do movimento, como o banco informou
   // Dados gerais do extrato (agência, conta, saldo final, quando foi gerado), para a conta corrente e o histórico.
   const m = i.meta || t.meta || {};
   if (m.agencia) l.loteAgencia = m.agencia;
@@ -635,7 +637,7 @@ function memoriaHistorico(filtro = () => true) {
     somar(porChave, chaveMov(l.desc), l.tipo, l.categoria);
     somar(porInicio, inicioMov(l.desc), l.tipo, l.categoria);
     if (l.bruto) {
-      somar(porBruto, semAcentoApp(l.bruto), l.tipo, JSON.stringify([l.desc, l.categoria]));
+      somar(porBruto, semAcentoApp(l.bruto), l.tipo, JSON.stringify([l.desc, l.categoria, l.subcategoria || '']));
       somar(porChave, chaveMov(l.bruto), l.tipo, l.categoria);
     }
   });
@@ -643,7 +645,7 @@ function memoriaHistorico(filtro = () => true) {
   return i => {
     // 1º: o mesmo texto do banco já foi lançado antes → mesma descrição e categoria.
     const igual = maisUsada(porBruto.get(i.tipo + '|' + semAcentoApp(i.bruto)));
-    if (igual) { const [desc, categoria] = JSON.parse(igual); return { desc, categoria }; }
+    if (igual) { const [desc, categoria, subcategoria] = JSON.parse(igual); return { desc, categoria, ...(subcategoria ? { subcategoria } : {}) }; }
     // 2º: mesma descrição ou mesmo estabelecimento → categoria mais usada nele.
     const categoria = maisUsada(porDesc.get(i.tipo + '|' + semAcentoApp(i.desc)))
       || maisUsada(porChave.get(i.tipo + '|' + chaveMov(i.desc))) || maisUsada(porChave.get(i.tipo + '|' + chaveMov(i.bruto)))
@@ -656,6 +658,7 @@ function planoTriagemAuto() {
   return ui.triagem.itens.filter(i => i.estado === 'pendente').map(i => {
     const s = sugerir(i) || ML.sugerir(comContexto(i)) || {}, novo = {};
     if (s.categoria && !i.catManual && s.categoria !== i.categoria) novo.categoria = s.categoria;
+    if (!i.subManual && !i.catManual) { const sub = s.subcategoria || subPeloHistorico({ ...i, categoria: novo.categoria || i.categoria }); if (sub && sub !== i.subcategoria) novo.subcategoria = sub; }
     if (s.desc && !i.descManual && s.desc !== i.desc) novo.desc = s.desc;
     const avisos = (i.avisos || []).join(' '), teste = { ...i, ...novo };
     let acao = 'confirmar', motivo = '';
@@ -1063,10 +1066,7 @@ function abrirSeletor(el) {
   if (fonte.startsWith('tipo:')) {
     const tipo = fonte.slice(5), nomes = nomesCats(tipo);
     if (atual && !nomes.includes(atual)) nomes.unshift(atual);
-    // Agrupado pela categoria principal (subcategorias dentro dela); sem grupo, no fim.
-    const cads = listaCategorias().filter(x => nomes.includes(x.nome)), soltas = nomes.filter(n => !cads.some(x => x.nome === n));
-    grupos = categoriasAgrupadas(cads).map(([g, cs]) => [g ? esc(g) : (cads.some(x => x.grupo) ? 'Outras' : ''), cs.map(x => ({ nome: x.nome, ic: iconeCat(x.nome, tipo), sub: !!x.grupo }))]);
-    if (soltas.length) grupos.unshift(['', soltas.map(n => ({ nome: n, ic: iconeCat(n, tipo) }))]);
+    grupos = [['', nomes.map(n => ({ nome: n, ic: iconeCat(n, tipo) }))]];
   } else if (fonte === 'periodo') {
     // Revisão: mostra quantos lançamentos cada categoria tem no período escolhido (De/Até do formulário).
     const f = el.closest('form'), de = (f && f.de && f.de.value) || '0000-01-01', ate = (f && f.ate && f.ate.value) || '9999-12-31';
@@ -1166,13 +1166,11 @@ function vCategorias() {
       <span class="cat-ic">${c.img ? `<img class="cat-img" src="${esc(c.img)}" alt="">` : esc(c.emoji || '🏷️')}</span>
       <span class="cat-nome">${esc(c.nome)}</span>
       <small>${uso[c.nome] ? `${uso[c.nome]} ${uso[c.nome] === 1 ? 'lançamento' : 'lançamentos'}` : 'sem lançamentos'}</small>
+      ${(c.subs || []).length ? `<small class="cat-subs">${c.subs.map(x => esc(x.nome)).sort(ordemAlfa).join(' · ')}</small>` : ''}
       ${seloNatureza(c.natureza)}
     </button>`;
   const soltas = Object.keys(uso).filter(n => n && !lista.some(c => c.nome === n));
-  // Cada tipo é dividido pelas categorias principais (subcategorias dentro de cada uma).
-  const grupo = (titulo, itens) => itens.length ? `<section class="cat-grupo"><div class="topo secao"><h2>${titulo}</h2></div>
-    ${categoriasAgrupadas(itens).map(([g, cs]) => `${g || itens.some(x => x.grupo) ? `<div class="cat-sub-tit">${g ? `${iconeCat(cs[0].nome === g ? g : cs[0].nome, 'despesa')} ${esc(g)}` : 'Sem categoria principal'}</div>` : ''}
-      <div class="cats-grid">${cs.map(cartao).join('')}</div>`).join('')}</section>` : '';
+  const grupo = (titulo, itens) => itens.length ? `<section class="cat-grupo"><div class="topo secao"><h2>${titulo}</h2></div><div class="cats-grid">${itens.map(cartao).join('')}</div></section>` : '';
   return `
     <div class="topo">
       <div><button class="btn mini voltar" data-a="aba" data-v="financas">${IC.voltar} Finanças</button>
@@ -1238,9 +1236,10 @@ function modalCategoria(c, nomeInicial) {
       ${fixa ? `<p class="muted small full" style="margin:-6px 0 0">Esta categoria é usada pelo app: dá para trocar só o ícone.</p><input type="hidden" name="tipo" value="${c.tipo}">` : ''}
       <div class="full"><span class="rotulo">Serve para</span>
         <div class="escolhas tres">${tipoOp('despesa', '↓ Despesa')}${tipoOp('receita', '↑ Receita')}${tipoOp('ambos', '↕ As duas')}</div></div>
-      <label class="full">Dentro de (categoria principal)<input name="grupo" list="grupos-cat" value="${esc(c.grupo || '')}" placeholder="Ex.: Comida, Casa, Assinaturas — vazio = é principal" autocomplete="off"></label>
-      <datalist id="grupos-cat">${gruposExistentes().map(g => `<option value="${esc(g)}">`).join('')}</datalist>
-      <div class="full"><span class="rotulo">Esse gasto é</span>
+      <div class="full"><span class="rotulo">Subcategorias <small class="muted">(ex.: em Comida → Mercado, Delivery, Comer fora)</small></span>
+        <div class="sub-lista" id="sub-lista">${(c.subs || []).map((x, k) => linhaSubCat(x, k)).join('')}</div>
+        <button type="button" class="link" data-subadd>+ Subcategoria</button></div>
+      <div class="full"><span class="rotulo">Classificação <small class="muted">(quando o lançamento não tiver subcategoria)</small></span>
         <div class="escolhas tres">${[['essencial', '✅ Essencial'], ['futil', '🎈 Fútil'], ['', '— Não classificar']].map(([v, r]) =>
           `<label class="escolha"><input type="radio" name="natureza" value="${v}" ${(c.natureza || '') === v ? 'checked' : ''}><span><b>${r}</b></span></label>`).join('')}</div></div>
       <div class="full"><span class="rotulo">Ícone</span>
@@ -1257,6 +1256,18 @@ function modalCategoria(c, nomeInicial) {
     </form>`, d => salvarCategoria(c, nova, d));
 }
 
+// Uma linha de subcategoria na janela da categoria (nome + classificação + tirar).
+function linhaSubCat(x, k) {
+  return `<div class="sub-linha"><input name="subn${k}" value="${esc(x.nome || '')}" placeholder="Nome da subcategoria" autocomplete="off">
+    <input type="hidden" name="subo${k}" value="${esc(x.nome || '')}">
+    <select name="subc${k}" aria-label="Classificação"><option value="">—</option><option value="essencial" ${x.natureza === 'essencial' ? 'selected' : ''}>Essencial</option>
+      <option value="futil" ${x.natureza === 'futil' ? 'selected' : ''}>Fútil</option></select>
+    <button type="button" class="x" data-subdel title="Tirar subcategoria">✕</button></div>`;
+}
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-subadd]')) { const l = $('#sub-lista'); l.insertAdjacentHTML('beforeend', linhaSubCat({}, l.children.length + Date.now() % 1000)); l.lastElementChild.querySelector('input').focus(); }
+  const del = e.target.closest('[data-subdel]'); if (del) { const row = del.closest('.sub-linha'); row.querySelector('input[name^=subn]').value = ''; row.hidden = true; }
+});
 // Atualiza a prévia do ícone na janela de categoria.
 function previaCat() {
   const f = $('#modal-body form'); if (!f) return;
@@ -1272,17 +1283,25 @@ function salvarCategoria(c, nova, d) {
   const conflito = listaCategorias().find(x => x.id !== c.id && semAcentoApp(x.nome) === semAcentoApp(nome) &&
     (x.tipo === 'ambos' || tipo === 'ambos' || x.tipo === tipo));
   if (conflito) { alert(`Já existe a categoria "${conflito.nome}".`); return false; }
-  const grupo = String(d.grupo || '').trim().replace(/\s+/g, ' ');
-  const dados = { nome, tipo, emoji: d.emoji || '🏷️', img: d.img || '', grupo: grupo && semAcentoApp(grupo) !== semAcentoApp(nome) ? grupo : '',
-    natureza: NATUREZA[d.natureza] ? d.natureza : '' };
+  // Subcategorias da janela: renomear leva os lançamentos junto; tirar deixa os lançamentos sem subcategoria.
+  const subs = [], renomes = {};
+  Object.keys(d).filter(k => /^subn\d+$/.test(k)).forEach(k => {
+    const n = String(d[k] || '').trim().replace(/\s+/g, ' '), o = d['subo' + k.slice(4)] || '';
+    if (n && !subs.some(x => semAcentoApp(x.nome) === semAcentoApp(n))) subs.push({ nome: n, natureza: NATUREZA[d['subc' + k.slice(4)]] ? d['subc' + k.slice(4)] : '' });
+    if (o && o !== n) renomes[o] = n;
+  });
+  const dados = { nome, tipo, emoji: d.emoji || '🏷️', img: d.img || '', natureza: NATUREZA[d.natureza] ? d.natureza : '', subs };
   if (!nova && c.nome !== nome) {
     // Renomear: os lançamentos (e a triagem) que usavam o nome antigo passam a usar o novo.
     const muda = l => l.categoria === c.nome && (tipo === 'ambos' || l.tipo === tipo);
     db.lancamentos.filter(muda).forEach(l => { l.categoria = nome; });
     ui.triagem?.itens.filter(muda).forEach(i => { i.categoria = nome; });
-    // Era categoria principal de outras: elas passam a ficar dentro do nome novo.
-    listaCategorias().filter(x => x.grupo === c.nome).forEach(x => definirGrupo(x, nome, x.natureza));
+
   }
+  if (!nova) db.lancamentos.filter(l => l.categoria === nome && l.subcategoria).forEach(l => {
+    if (renomes[l.subcategoria] !== undefined) { if (renomes[l.subcategoria]) l.subcategoria = renomes[l.subcategoria]; else delete l.subcategoria; }
+    else if (!subs.some(x => x.nome === l.subcategoria)) delete l.subcategoria;
+  });
   db.categorias = db.categorias || [];
   const id = nova ? 'cat-' + uid() : c.id;
   const i = db.categorias.findIndex(x => x.id === id);
@@ -1331,12 +1350,16 @@ function modalLanc(l, tipoInicial, pre) {
       <label class="full">Descrição<input name="desc" required value="${esc(l.desc)}" placeholder="Ex.: Aluguel, mercado, salário"></label>
       <label>Categoria<span id="lanc-cat-caixa">${seletorCat('name="categoria" id="lanc-cat"', 'tipo:' + l.tipo, l.categoria || 'Outros')}</span>
         <button type="button" class="link mini-link" data-a="irCategorias">Criar ou editar categorias</button></label>
+      <label>Subcategoria<span id="lanc-sub-caixa">${campoSub('name="subcategoria"', l.categoria || 'Outros', l.subcategoria, 'lanc-sub-dl')}</span></label>
       <label>Data<input name="data" type="date" required value="${l.data}"></label>
       <label class="full" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="fixo" ${l.fixo ? 'checked' : ''} style="margin:0"> Lançamento fixo (repete todo mês)</label>
       <div class="modal-acoes full"><button type="button" class="btn" data-a="fecharModal">Cancelar</button><button class="btn pri">Salvar</button></div>
     </form>`, d => {
-    const dados = { tipo: d.tipo, desc: d.desc.trim(), categoria: d.categoria.trim() || 'Outros', valor: parseValor(d.valor), data: d.data, fixo: !!d.fixo };
-    if (novo) db.lancamentos.push({ id: uid(), ...dados }); else Object.assign(l, dados);
+    const sub = String(d.subcategoria || '').trim().replace(/\s+/g, ' ');
+    const dados = { tipo: d.tipo, desc: d.desc.trim(), categoria: d.categoria.trim() || 'Outros', subcategoria: sub, valor: parseValor(d.valor), data: d.data, fixo: !!d.fixo };
+    if (!sub) delete dados.subcategoria;
+    if (sub && !subsDe(dados.categoria).includes(sub)) registrarSub(dados.categoria, sub);   // subcategoria nova digitada aqui
+    if (novo) db.lancamentos.push({ id: uid(), ...dados }); else { Object.assign(l, dados); if (!sub) delete l.subcategoria; }
     ui.mes = dados.data.slice(0, 7);
     if (novo && dados.tipo === 'receita') reagir('feliz', 'Oba! Dinheiro entrando! 💰', 'Uhuul, receita nova! 🎉', 'Rico! 🤑🐼');
     else if (novo && dados.valor >= 1000) reagir('bravo', 'Eita! Que gastão! 😤', 'Mil reais?! Hmpf! 😤');
@@ -1345,6 +1368,8 @@ function modalLanc(l, tipoInicial, pre) {
   });
   // Trocar o tipo troca a lista de categorias do seletor (mantém a escolhida).
   $('#lanc-tipo').onchange = () => { $('#lanc-cat-caixa').innerHTML = seletorCat('name="categoria" id="lanc-cat"', 'tipo:' + $('#lanc-tipo').value, $('#lanc-cat').value); };
+  // Trocar a categoria troca a lista de subcategorias.
+  $('#modal-body form').addEventListener('change', e => { if (e.target.id === 'lanc-cat') $('#lanc-sub-caixa').innerHTML = campoSub('name="subcategoria"', e.target.value, '', 'lanc-sub-dl'); });
 }
 
 function modalPlano(p, tipoInicial) {
@@ -1429,9 +1454,9 @@ function modalColarPlano() {
 /* ---------- CSV ---------- */
 function csvCampo(v) { v = String(v ?? ''); return /[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }
 function exportarCSV() {
-  const linhas = [['Data', 'Tipo', 'Descrição', 'Categoria', 'Valor', 'Fixo', 'Banco', 'Meio', 'Titular']];
+  const linhas = [['Data', 'Tipo', 'Descrição', 'Categoria', 'Subcategoria', 'Classificação', 'Valor', 'Fixo', 'Banco', 'Meio', 'Titular']];
   db.lancamentos.slice().sort((a, b) => a.data.localeCompare(b.data)).forEach(l =>
-    linhas.push([fmtData(l.data), l.tipo, l.desc, l.categoria, (l.tipo === 'despesa' ? -l.valor : l.valor).toFixed(2).replace('.', ','), l.fixo ? 'sim' : '', l.banco || '', MEIOS[l.meio] || '', l.titular || '']));
+    linhas.push([fmtData(l.data), l.tipo, l.desc, l.categoria, l.subcategoria || '', (NATUREZA[naturezaLanc(l)] || {}).nome || '', (l.tipo === 'despesa' ? -l.valor : l.valor).toFixed(2).replace('.', ','), l.fixo ? 'sim' : '', l.banco || '', MEIOS[l.meio] || '', l.titular || '']));
   baixar(`financas-${hoje()}.csv`, '﻿' + linhas.map(r => r.map(csvCampo).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
 }
 function lerCSV(txt) {
@@ -1454,13 +1479,13 @@ async function importarCSV() {
   const linhas = lerCSV(txt);
   const cab = linhas.shift().map(c => c.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''));
   const col = nomes => cab.findIndex(c => nomes.some(n => c.includes(n)));
-  const iD = col(['data']), iT = col(['tipo']), iDesc = col(['descr', 'historico', 'nome']), iC = col(['categ']), iV = col(['valor', 'quantia']), iF = col(['fixo']);
+  const iD = col(['data']), iT = col(['tipo']), iDesc = col(['descr', 'historico', 'nome']), iC = cab.findIndex(c => c.includes('categ') && !c.includes('sub')), iS = col(['subcat']), iV = col(['valor', 'quantia']), iF = col(['fixo']);
   if (iD < 0 || iV < 0) return alert('O arquivo precisa ter pelo menos as colunas "Data" e "Valor" na primeira linha.');
   let n = 0;
   linhas.forEach(r => {
     const data = parseData(r[iD]); let valor = parseValor(r[iV]); if (!data || !valor) return;
     let tipo = (r[iT] || '').toLowerCase().includes('rec') ? 'receita' : (r[iT] || '').toLowerCase().includes('desp') ? 'despesa' : (valor < 0 ? 'despesa' : 'receita');
-    db.lancamentos.push({ id: uid(), tipo, valor: Math.abs(valor), data, desc: (r[iDesc] || '').trim() || 'Sem descrição', categoria: (r[iC] || '').trim() || 'Outros', fixo: iF >= 0 && /^s/i.test(r[iF] || '') });
+    db.lancamentos.push({ id: uid(), tipo, valor: Math.abs(valor), data, desc: (r[iDesc] || '').trim() || 'Sem descrição', categoria: (r[iC] || '').trim() || 'Outros', ...(iS >= 0 && (r[iS] || '').trim() ? { subcategoria: r[iS].trim() } : {}), fixo: iF >= 0 && /^s/i.test(r[iF] || '') });
     n++;
   });
   if (n) reagir('feliz', 'Planilha importada! 📊');
@@ -1701,13 +1726,15 @@ document.addEventListener('change', e => {
     // Revisão por categoria: guarda a escolha; só vale no lançamento ao "Confirmar".
     const id = el.dataset.i; if (!ui.revisao) return;
     ui.revisao.edit[id] = { ...(ui.revisao.edit[id] || {}), [el.dataset.f]: el.value };
+    if (el.dataset.f === 'categoria') { delete ui.revisao.edit[id].subcategoria; render(); }   // troca a lista de subcategorias do cartão
     return;
   }
   else if (c === 'tri') {
     // Edição na triagem: só guarda o valor; nada vai para as finanças antes do "Confirmar".
     const i = itemTriagem(el.dataset.i), f = el.dataset.f; if (!i) return;
     i[f] = f === 'fixo' ? el.checked : f === 'valor' ? Math.abs(parseValor(el.value)) : el.value;
-    if (f === 'categoria') i.catManual = true;   // a triagem automática não mexe no que você escolheu
+    if (f === 'categoria') { i.catManual = true; delete i.subcategoria; }   // a triagem automática não mexe no que você escolheu
+    if (f === 'subcategoria') i.subManual = true;
     if (f === 'desc') i.descManual = true;
     guardarTriagem();
     if (f === 'tipo' || f === 'categoria' || f === 'valor') render();

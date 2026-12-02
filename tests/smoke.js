@@ -1391,40 +1391,60 @@ async function arrumarDados(navegador, url, erros) {
   await ctx.close();
 }
 
-// Categorias principais (grupos), subcategorias e essencial/fútil.
+// Categoria + subcategoria + classificação, e a tabela "Organizar" para limpar categorias.
 async function gruposDeCategorias(navegador, url, erros) {
-  console.log('Categorias principais, subcategorias e essencial/fútil');
+  console.log('Categoria, subcategoria, essencial/fútil e organizar categorias');
   const ctx = await navegador.newContext();
   await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = null;' }));
   const p = await ctx.newPage();
-  p.on('pageerror', e => erros.push('grupos: ' + e.message));
+  p.on('pageerror', e => erros.push('subcategorias: ' + e.message));
   p.on('dialog', d => d.accept());
   await p.goto(url);
   await p.evaluate(() => {
-    db.categorias.push({ id: 'cat-del', nome: 'Delivery', tipo: 'despesa', emoji: '🍕' }, { id: 'cat-spot', nome: 'Spotify', tipo: 'despesa', emoji: '🎵' });
-    [['Mercado', 300], ['Delivery', 100], ['Spotify', 22], ['Moradia', 1500]].forEach(([c, v], k) => db.lancamentos.push({ id: 'g' + k, tipo: 'despesa', desc: c, categoria: c, valor: v, data: hoje() }));
+    db.categorias.push({ id: 'cat-del', nome: 'Alimentação - Delivery', tipo: 'despesa', emoji: '🍕' }, { id: 'cat-spot', nome: 'Spotify', tipo: 'despesa', emoji: '🎵' });
+    [['Mercado', 300], ['Alimentação - Delivery', 100], ['Spotify', 22], ['Moradia', 1500]].forEach(([c, v], k) => db.lancamentos.push({ id: 'g' + k, tipo: 'despesa', desc: 'Gasto ' + k, categoria: c, valor: v, data: hoje() }));
     salvar(); render(); });
+  const antes = await p.evaluate(() => listaCategorias().length);
   await menuFin(p, 'categorias');
   await p.click('[data-a=organizarGrupos]');
   await p.click('#org-form [data-org=sugerir]');
-  const linha = nome => p.locator('#org-form .org-linha', { hasText: nome }).first();
-  confere(await linha('Mercado').locator('input').inputValue() === 'Comida' && await linha('Mercado').locator('select').inputValue() === 'essencial',
-    'sugestão: Mercado dentro de Comida, essencial');
-  await linha('Delivery').locator('input').fill('Comida'); await linha('Delivery').locator('select').selectOption('futil');
-  await linha('Spotify').locator('input').fill('Assinaturas'); await linha('Spotify').locator('select').selectOption('futil');
+  const linha = nome => p.locator(`#org-form .org-linha[data-nome="${nome}"]`);
+  const val = async (nome, i) => (await linha(nome).locator('input, select').nth(i).inputValue());
+  confere(await val('Alimentação - Delivery', 0) === 'Comida' && await val('Alimentação - Delivery', 1) === 'Delivery' && await val('Alimentação - Delivery', 2) === 'futil',
+    'sugestão: "Alimentação - Delivery" → Comida / Delivery / Fútil (3 campos)');
+  confere(await p.evaluate(() => listaCategorias().length) === antes, 'só sugerir não cria nenhuma categoria');
+  await linha('Moradia').locator('input').first().fill('Moradia');   // continua como está
   await p.click('#modal button.pri');
-  await p.waitForFunction(() => grupoDe('Mercado') === 'Comida' && grupoDe('Delivery') === 'Comida' && naturezaDe('Spotify') === 'futil');
-  confere(await p.isVisible('.cat-sub-tit >> text=Comida'), 'a tela de categorias mostra as subcategorias dentro da categoria principal');
+  await p.waitForFunction(() => db.lancamentos.find(l => l.id === 'g1').categoria === 'Comida');
+  const r = await p.evaluate(() => ({ g0: db.lancamentos.find(l => l.id === 'g0'), g1: db.lancamentos.find(l => l.id === 'g1'), g2: db.lancamentos.find(l => l.id === 'g2'),
+    nomes: listaCategorias().map(c => c.nome), subs: subsDe('Comida'), nat: naturezaDe('Comida', 'Delivery') }));
+  confere(r.g0.categoria === 'Comida' && r.g0.subcategoria === 'Mercado' && r.g1.subcategoria === 'Delivery' && r.g2.categoria === 'Assinaturas' && r.g2.subcategoria === 'Spotify',
+    'salvar muda os lançamentos para Categoria + Subcategoria');
+  confere(!r.nomes.includes('Alimentação - Delivery') && !r.nomes.includes('Mercado') && r.nomes.includes('Comida') && r.subs.join() === 'Comer fora,Delivery,Mercado' && r.nat === 'futil',
+    'as categorias antigas saem da lista (limpeza) e as subcategorias ficam no cadastro com a classificação');
   await p.click('.nav >> text=Finanças');
   const card = (await p.textContent('.fin-cats')).replace(/\s/g, ' ');
-  confere(card.includes('Comida') && card.includes('400,00') && card.includes('Essencial') && card.includes('Fútil') && card.includes('122,00'),
-    '"Para onde foi o dinheiro" soma por categoria principal e separa essencial e fútil');
+  confere(card.includes('Comida') && card.includes('400,00') && card.includes('Essencial') && card.includes('Fútil'), '"Para onde foi o dinheiro" por categoria, com essencial × fútil');
   await p.click('.fin-cats details.cat-g:has-text("Comida") summary');
-  confere(await p.isVisible('.fin-cats .cat.sub >> text=Delivery'), 'abrir a categoria principal mostra as subcategorias');
-  // Novo lançamento: o seletor agrupa as subcategorias.
-  await p.click('[data-a=novoLanc]');
-  await p.click('#modal .seletor-btn');
-  confere(await p.isVisible('.seletor-grupo >> text=Comida') && await p.isVisible('.seletor-op.sub >> text=Delivery'), 'o seletor de categoria mostra as subcategorias dentro da principal');
+  confere(await p.isVisible('.fin-cats .cat.sub >> text=Delivery'), 'abrir a categoria mostra as subcategorias');
+  // Lançamento novo com subcategoria.
+  await p.click('.fin-acoes [data-a=novoLanc]');
+  await p.fill('#modal [name=valor]', '50'); await p.fill('#modal [name=desc]', 'iFood');
+  await escolher(p, '#lanc-cat', 'Comida');
+  confere(await p.evaluate(() => [...document.querySelectorAll('#lanc-sub-dl option')].map(o => o.value).join()) === 'Comer fora,Delivery,Mercado', 'escolher a categoria mostra as subcategorias dela');
+  await p.fill('#modal [name=subcategoria]', 'Delivery');
+  await p.click('#modal button.pri');
+  await p.waitForFunction(() => db.lancamentos.some(l => l.desc === 'iFood' && l.categoria === 'Comida' && l.subcategoria === 'Delivery'));
+  confere(await p.isVisible('.mov >> text=Comida › Delivery'), 'o extrato mostra Categoria › Subcategoria');
+  await p.fill('#busca-lanc', 'delivery');
+  await p.waitForSelector('.busca-res >> text=2 resultados');
+  confere(true, 'a busca acha pela subcategoria');
+  await p.click('[data-a=limparBusca]');
+  confere(await p.evaluate(() => iniciarRevisao({ de: '', ate: '', categoria: 'Comida', subcategoria: 'Delivery' }) !== false && ui.revisao.ids.length === 2),
+    'a revisão filtra por categoria e subcategoria');
+  confere(await p.evaluate(() => { db.lancamentos.push({ id: 'g9', tipo: 'despesa', desc: 'iFood', bruto: 'IFOOD *PEDIDO', categoria: 'Comida', subcategoria: 'Delivery', valor: 30, data: hoje() });
+    const m = memoriaHistorico()({ tipo: 'despesa', bruto: 'IFOOD *PEDIDO', desc: 'x' }); return m.categoria === 'Comida' && m.subcategoria === 'Delivery'; }),
+    'o histórico sugere categoria e subcategoria (mesmo texto do banco)');
   await ctx.close();
 }
 

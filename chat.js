@@ -42,7 +42,7 @@ function htmlProposta(p, k, j) {
   const d = p.dados, ref = `${k}|${j}`;
   const corpo = p.tipo === 'compras' ? `<b>🛒 Lista de compras</b><small>${d.itens.map(esc).join(', ')}</small>`
     : p.tipo === 'lancamento'
-    ? `<span><b>${d.tipo === 'receita' ? '+' : '−'} ${brl(+d.valor || 0)}</b> · ${esc(d.desc || 'Sem descrição')}</span><small>${esc(d.categoria)} · ${fmtData(d.data)}</small>`
+    ? `<span><b>${d.tipo === 'receita' ? '+' : '−'} ${brl(+d.valor || 0)}</b> · ${esc(d.desc || 'Sem descrição')}</span><small>${esc(nomeCatSub(d))} · ${fmtData(d.data)}</small>`
     : `<b>📅 ${esc(d.titulo)}</b><small>${fmtData(d.data)}${d.hora ? ' · ' + d.hora : ' · sem hora'}${d.repete && d.repete !== 'nao' ? ' · 🔁' : ''}</small>`;
   const estado = p.estado === 'salva' ? '<span class="chat-ok">✓ Salvo</span>' : p.estado === 'descartada' ? '<span class="muted small">Descartado</span>'
     : `<span class="chat-prop-acoes"><button class="btn mini pri" data-a="chatSalvar" data-v="${ref}">Salvar</button><button class="btn mini" data-a="chatEditar" data-v="${ref}">Editar</button><button class="x" data-a="chatDescartar" data-v="${ref}" aria-label="Descartar">✕</button></span>`;
@@ -84,12 +84,11 @@ function resumoParaIA() {
   const top = [...lojas.values()].sort((a, b) => b.v - a.v).slice(0, 40);
   if (top.length) linhas.push('Onde mais gastou (desde ' + desde + '): ' + top.map(g => `${g.nome} ${n(g.v)} (${g.q}x, ${g.cat})`).join('; '));
   // Categorias principais e essencial/fútil do mês (quando o Gustavo organizou).
-  if (listaCategorias().some(c => c.grupo || c.natureza)) {
+  if (listaCategorias().some(c => (c.subs || []).length || c.natureza)) {
     const desp = valem.filter(x => x.tipo === 'despesa' && x.data.startsWith(mesAtual())), g = {}, nat = { essencial: 0, futil: 0 };
-    desp.forEach(x => { g[grupoDe(x.categoria)] = (g[grupoDe(x.categoria)] || 0) + x.valor; const nn = naturezaDe(x.categoria); if (nat[nn] !== undefined) nat[nn] += x.valor; });
-    linhas.push(`Despesas de ${mesAtual()} por categoria principal: ` + Object.entries(g).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${n(v)}`).join(', ') +
+    desp.forEach(x => { const k = nomeCatSub(x); g[k] = (g[k] || 0) + x.valor; const nn = naturezaLanc(x); if (nat[nn] !== undefined) nat[nn] += x.valor; });
+    linhas.push(`Despesas de ${mesAtual()} por categoria › subcategoria: ` + Object.entries(g).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${n(v)}`).join(', ') +
       ` | essencial ${n(nat.essencial)}, fútil ${n(nat.futil)}`);
-    linhas.push('Subcategorias: ' + listaCategorias().filter(c => c.grupo).map(c => `${c.nome} → ${c.grupo}${c.natureza ? ' (' + NATUREZA[c.natureza].nome + ')' : ''}`).join('; '));
   }
   const ult = db.lancamentos.slice().sort((a, b) => b.data.localeCompare(a.data)).slice(0, 15);
   if (ult.length) linhas.push('Últimos lançamentos: ' + ult.map(x => `${x.data} ${x.tipo === 'receita' ? '+' : '-'}${n(x.valor)} ${x.desc} [${x.categoria}]`).join('; '));
@@ -149,7 +148,7 @@ function salvarProposta(p) {
   if (p.tipo === 'lancamento') {
     const valor = Math.abs(parseValor(d.valor));
     if (!valor || !String(d.desc || '').trim()) return false;
-    db.lancamentos.push({ id: uid(), tipo: d.tipo, desc: String(d.desc).trim(), categoria: d.categoria || 'Outros', valor, data: d.data || hoje(), fixo: !!d.fixo });
+    db.lancamentos.push({ id: uid(), tipo: d.tipo, desc: String(d.desc).trim(), categoria: d.categoria || 'Outros', ...(d.subcategoria ? { subcategoria: d.subcategoria } : {}), valor, data: d.data || hoje(), fixo: !!d.fixo });
     ui.mes = (d.data || hoje()).slice(0, 7);
     reagir(d.tipo === 'receita' ? 'feliz' : 'triste', d.tipo === 'receita' ? 'Oba! Dinheiro entrando! 💰' : 'Anotado! 📝');
     return true;

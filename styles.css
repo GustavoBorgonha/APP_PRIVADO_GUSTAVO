@@ -1394,8 +1394,13 @@ button.chip.ativo { background: var(--ink); color: var(--ink-text); border-color
 .seletor-op.sub { padding-left: 22px; }
 .cat-sub-tit { margin: 12px 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .org-lista { display: grid; gap: 6px; max-height: 55vh; overflow-y: auto; }
-.org-linha { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 118px; gap: 8px; align-items: center; }
+.org-linha, .org-cab { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 112px; gap: 8px; align-items: center; }
+.org-cab { font-size: 12px; font-weight: 600; color: var(--muted); padding: 0 2px; }
 .org-nome { display: flex; flex-direction: column; font-size: 14px; min-width: 0; }
 .org-nome small { color: var(--muted); font-size: 11.5px; }
 .org-linha input, .org-linha select { padding: 8px 10px; }
-@media (max-width: 600px) { .org-linha { grid-template-columns: 1fr 1fr; } .org-nome { grid-column: 1 / -1; } }
+@media (max-width: 600px) { .org-linha { grid-template-columns: 1fr 1fr 96px; padding-bottom: 8px; border-bottom: 1px solid var(--line); } .org-nome { grid-column: 1 / -1; } .org-cab { display: none; } }
+.cat-subs { color: var(--muted); font-size: 11.5px; line-height: 1.3; }
+.sub-lista { display: grid; gap: 6px; margin-bottom: 6px; }
+.sub-linha { display: grid; grid-template-columns: 1fr 120px auto; gap: 8px; align-items: center; }
+.sub-linha[hidden] { display: none; }

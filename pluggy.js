@@ -115,11 +115,13 @@ async function importarDoBanco(manual, opts = {}) {
           if (velho) {
             usadosAntigos.add(velho.id);
             Object.assign(i, { desc: velho.desc, categoria: velho.categoria, fixo: !!velho.fixo, titular: opc.titular });
+            if (velho.subcategoria) i.subcategoria = velho.subcategoria;
             confirmarItem(i, t); n++; reaproveitados++;
             return;
           }
           const sug = sugerir(i) || ML.sugerir({ ...i, ...opc }) || {};
           if (sug.categoria) i.categoria = sug.categoria;
+          if (sug.subcategoria) i.subcategoria = sug.subcategoria;
           if (sug.desc) i.desc = sug.desc + (i.parcela && !String(sug.desc).includes(`(${i.parcela}/`) ? ` (${i.parcela}/${i.parcelas})` : '');
           i.titular = opc.titular;
           // Pagamento de fatura com o cartão também conectado: as compras já entram uma a uma pelo cartão, então o pagamento

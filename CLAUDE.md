@@ -217,13 +217,18 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   se anulam; o gasto é o "Pix cred…" do cartão) → `TRANSF`; banco com o tipo no nome ("Inter Debito" → "Inter", também na memória da
   Pluggy); possíveis duplicados (mesma conta/tipo/valor/dia/`chaveMov`; "Não é duplicado" em `apg-dup-ign`); categorias com o mesmo
   nome escrito diferente (juntar). As regras de fatura e Pix no Crédito também rodam na importação automática (`importarDoBanco`).
-- `grupos.js` — **🗂️ Categorias principais, subcategorias e essencial/fútil**: no cadastro da categoria, `grupo` (nome da categoria
-  principal; vazio = é principal) e `natureza` (`essencial`/`futil`, `NATUREZA`). O lançamento guarda só a subcategoria (`l.categoria`).
-  Helpers: `infoCat`, `grupoDe`, `naturezaDe`, `gruposExistentes`, `categoriasAgrupadas` (seletor e tela Categorias agrupados),
-  `definirGrupo` (padrão ganha registro de ajuste; "solta" sem cadastro ganha cadastro). "🗂️ Organizar" (`modalOrganizarGrupos`, na tela
-  Categorias e no cartão de Finanças): tabela de todas as categorias de despesa com "Dentro de" + essencial/fútil e "✨ Preencher sugestão"
-  (`SUGESTAO_GRUPOS`/`SUGESTAO_NATUREZA`). Finanças: `cartaoParaOnde` soma por categoria principal (abre as subcategorias) e mostra a
-  barra essencial × fútil. Renomear uma categoria principal leva as subcategorias junto. O resumo do chat inclui grupos e essencial/fútil.
+- `grupos.js` — **🗂️ Categoria › Subcategoria + classificação (essencial/fútil)**: 3 campos. O lançamento guarda `categoria` e
+  `subcategoria` (opcional, texto livre com sugestões); o cadastro da categoria guarda `subs: [{nome, natureza}]` e a `natureza` dela
+  (`NATUREZA`: essencial/futil; a da sub vale mais que a da categoria). O sistema NÃO cria categorias sozinho: sub nova só é registrada
+  (`registrarSub`) quando o usuário digita e salva. Helpers: `infoCat`, `subsDe`, `naturezaDe(cat, sub)`, `naturezaLanc`, `seloNatureza`,
+  `nomeCatSub(l)` ("Cat › Sub"), `subPeloHistorico(l)` (sub mais usada no mesmo estabelecimento/categoria), `campoSub` (input + datalist).
+  Subcategoria em todas as telas: lançamento, triagem (`subManual`), triagem automática, revisão (filtro e cartão), lançamentos futuros
+  (`a.subcategoria` passa para o lançamento), extrato e busca, chat/IA (o resumo lista as subs), importação da Pluggy, planilha CSV
+  (colunas Subcategoria e Classificação). `memoriaHistorico` devolve também a subcategoria; o `ML` continua só na categoria.
+  "🗂️ Organizar" (`modalOrganizar`, na tela Categorias e em Finanças): tabela Hoje | Categoria | Subcategoria | Classificação para LIMPAR
+  categorias (ex.: "Alimentação - Delivery" → Comida › Delivery, Fútil); "✨ Preencher uma sugestão" (`sugestaoOrganizar`,
+  `SUGESTAO_GRUPOS`/`SUGESTAO_NATUREZA`) só preenche; `aplicarOrganizar` muda lançamentos/agendados/triagem e tira as antigas da lista.
+  Finanças: `cartaoParaOnde` soma por categoria (abre as subs) e mostra a barra essencial × fútil.
 - `cidades.js` + `planilha-config.js` — tela "Cidades de SC" (aba interna `cidades`, entrada pelo cartão em
   Planos), espelho da planilha do Google "Cidades_SC_visitadas" (aba Cidades). A planilha é a fonte: o app
   fala com ela por uma ponte em Apps Script (`apps-script/Codigo.gs`, publicada como App da Web; a URL vai em

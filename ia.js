@@ -108,10 +108,11 @@ Se algo estiver ambíguo, explique em "aviso" (curto, em português).`;
   const partes = [base];
   if (tipo === 'auto' || tipo === 'lancamento') {
     partes.push(`LANÇAMENTOS (dinheiro que entrou ou saiu): lista "lancamentos" com itens
-{"tipo":"despesa"|"receita","valor":número,"desc":"descrição curta, ex.: Mercado Giassi, Uber, Salário","categoria":"uma das categorias abaixo","data":"AAAA-MM-DD","fixo":false}
+{"tipo":"despesa"|"receita","valor":número,"desc":"descrição curta, ex.: Mercado Giassi, Uber, Salário","categoria":"uma das categorias abaixo","subcategoria":"","data":"AAAA-MM-DD","fixo":false}
 Vários gastos no texto = um item para cada. Nota fiscal ou comprovante = um item com o TOTAL pago (não item por item), salvo pedido contrário.
 Sem data citada = hoje. "fixo": true só se disser que repete todo mês (aluguel, assinatura…).
-Categorias de despesa: ${nomesCats('despesa').join(', ')}.
+Categorias de despesa: ${nomesCats('despesa').join(', ')}.${listaCategorias().some(c => (c.subs || []).length) ? `
+Subcategorias (use "subcategoria" só com uma destas, da categoria escolhida; senão ""): ${listaCategorias().filter(c => (c.subs || []).length).map(c => `${c.nome}: ${c.subs.map(x => x.nome).join(', ')}`).join('; ')}.` : ''}
 Categorias de receita: ${nomesCats('receita').join(', ')}.`);
   }
   if (tipo === 'auto' || tipo === 'tarefa') {
@@ -188,7 +189,10 @@ function montarFilaIA(tipo, c, r) {
     // O histórico do próprio app manda na categoria (ex.: esse mercado sempre foi "Alimentação"); depois, a da IA.
     const hist = desc && sugerir({ tipo: tp, desc, bruto: '' });
     const cats = nomesCats(tp), daIA = cats.find(x => semAcentoApp(x) === semAcentoApp(l.categoria));
-    fila.push({ tipo: 'lancamento', dados: { tipo: tp, valor: valor || '', desc, categoria: (hist && hist.categoria) || daIA || 'Outros', data: dataOk(l.data) || hoje(), fixo: !!l.fixo } });
+    const categoria = (hist && hist.categoria) || daIA || 'Outros';
+    const subIA = subsDe(categoria).find(x => semAcentoApp(x) === semAcentoApp(l.subcategoria || ''));
+    const sub = subIA || subPeloHistorico({ categoria, desc, bruto: '' });
+    fila.push({ tipo: 'lancamento', dados: { tipo: tp, valor: valor || '', desc, categoria, ...(sub ? { subcategoria: sub } : {}), data: dataOk(l.data) || hoje(), fixo: !!l.fixo } });
   });
   lista(r.tarefas).forEach(t => {
     if (!t || !String(t.titulo || '').trim()) return;

@@ -21,19 +21,20 @@ function guardarFiltroRev(f) {
 const inicioDoMes = m => m + '-01';
 
 function iniciarRevisao(d) {
-  const de = d.de || '0000-01-01', ate = d.ate || '9999-12-31', categoria = d.categoria;
+  const de = d.de || '0000-01-01', ate = d.ate || '9999-12-31', categoria = d.categoria, subFiltro = String(d.subcategoria || '').trim();
   if (!categoria) { alert('Escolha a categoria para revisar.'); return false; }
-  const ids = db.lancamentos.filter(l => l.categoria === categoria && l.data >= de && l.data <= ate)
+  const ids = db.lancamentos.filter(l => l.categoria === categoria && l.data >= de && l.data <= ate &&
+    (!subFiltro || (subFiltro === '(sem)' ? !l.subcategoria : l.subcategoria === subFiltro)))
     .sort((a, b) => b.data.localeCompare(a.data)).map(l => l.id);
-  if (!ids.length) { alert(`Não há lançamentos em "${categoria}" nesse período.`); return false; }
+  if (!ids.length) { alert(`Não há lançamentos em "${categoria}${subFiltro ? ' › ' + subFiltro : ''}" nesse período.`); return false; }
   const sugerir = memoriaHistorico(l => l.categoria !== categoria);
   const sug = {};
   ids.forEach(id => {
     const l = lancPorId(id), s = sugerir({ ...l, bruto: l.bruto || '' });
     if (s && s.categoria && s.categoria !== categoria) sug[id] = s.categoria;
   });
-  guardarFiltroRev({ de: d.de || '', ate: d.ate || '', categoria });
-  ui.revisao = { de: d.de || '', ate: d.ate || '', categoria, ids, estado: {}, edit: {}, sug, mostrar: 10 };
+  guardarFiltroRev({ de: d.de || '', ate: d.ate || '', categoria, subcategoria: subFiltro });
+  ui.revisao = { de: d.de || '', ate: d.ate || '', categoria, subcategoria: subFiltro, ids, estado: {}, edit: {}, sug, mostrar: 10 };
   return true;
 }
 
@@ -51,9 +52,10 @@ function cartaoRevisao(l) {
     <div class="tri-campos">
       <label class="larga">Descrição<input ${campo('desc')} value="${esc(e.desc ?? l.desc)}"></label>
       <label class="larga">Categoria${seletorCat(campo('categoria'), 'tipo:' + l.tipo, e.categoria || sug || l.categoria)}</label>
+      <label class="larga">Subcategoria${campoSub(campo('subcategoria'), e.categoria || sug || l.categoria, e.subcategoria ?? ((e.categoria || sug) && (e.categoria || sug) !== l.categoria ? '' : l.subcategoria), 'rev-sub-' + esc(l.id))}</label>
     </div>
     <div class="tri-acoes">
-      <span class="muted small" style="margin-right:auto">Hoje: ${iconeCat(l.categoria, l.tipo)} ${esc(l.categoria)}</span>
+      <span class="muted small" style="margin-right:auto">Hoje: ${iconeCat(l.categoria, l.tipo)} ${esc(nomeCatSub(l))}</span>
       <button class="btn" data-a="revPular" data-v="${esc(l.id)}">Pular</button>
       <button class="btn pri" data-a="revConfirmar" data-v="${esc(l.id)}">✓ Confirmar</button>
     </div>
@@ -74,6 +76,7 @@ function vRevisao() {
           <label>De<input type="date" name="de" value="${esc(ult.de)}"></label>
           <label>Até<input type="date" name="ate" value="${esc(ult.ate)}"></label>
           <label class="full">Categoria${seletorCat('name="categoria" id="rev-cat"', 'periodo', ult.categoria || 'Outros', 'Escolha a categoria')}</label>
+          <label class="full">Subcategoria <small class="muted">(opcional; "(sem)" = só os sem subcategoria)</small><span id="rev-sub-caixa">${campoSub('name="subcategoria"', ult.categoria || 'Outros', ult.subcategoria || '', 'rev-sub-filtro')}</span></label>
           <div class="acoes full rev-atalhos">
             <span class="muted small">Período rápido:</span>
             <button type="button" class="btn mini" data-a="revPeriodo" data-v="mes">Este mês</button>
@@ -94,7 +97,7 @@ function vRevisao() {
   return `
     <div class="topo">
       <div>${volta}<h1 style="margin-top:10px">Revisar categoria</h1>
-        <p class="sub" style="margin:0"><span class="selo">${iconeCat(r.categoria, 'despesa')} ${esc(r.categoria)}</span> ${periodo}</p></div>
+        <p class="sub" style="margin:0"><span class="selo">${iconeCat(r.categoria, 'despesa')} ${esc(r.categoria)}${r.subcategoria ? ' › ' + esc(r.subcategoria) : ''}</span> ${periodo}</p></div>
       <div class="acoes">${comSug ? `<button class="btn pri" data-a="revAplicarSug">⚡ Aplicar sugestões (${comSug})</button>` : ''}
         ${pend.length > 1 ? `<button class="btn" data-a="revPularTodos">Pular todos (${pend.length})</button>` : ''}
         <button class="btn" data-a="revNova">Trocar filtro</button>
@@ -118,11 +121,16 @@ function aplicarRevisao(id, usarSug = true) {
   const r = ui.revisao, l = lancPorId(id); if (!l) return;
   const e = r.edit[id] || {};
   const categoria = e.categoria || (usarSug && r.sug[id]) || l.categoria, desc = String(e.desc ?? l.desc).trim() || l.desc;
-  const mudou = categoria !== l.categoria || desc !== l.desc;
+  const sub = String(e.subcategoria ?? (categoria === l.categoria ? l.subcategoria || '' : '')).trim();
+  const mudou = categoria !== l.categoria || desc !== l.desc || sub !== (l.subcategoria || '');
   l.categoria = categoria; l.desc = desc;
+  if (sub) { l.subcategoria = sub; if (!subsDe(categoria).includes(sub)) registrarSub(categoria, sub); } else delete l.subcategoria;
   r.estado[id] = mudou ? 'mudou' : 'ok';
 }
 
+document.addEventListener('change', e => {
+  if (e.target.id === 'rev-cat' && $('#rev-sub-caixa')) $('#rev-sub-caixa').innerHTML = campoSub('name="subcategoria"', e.target.value, '', 'rev-sub-filtro');
+});
 const acoesRevisao = {
   revConfirmar: v => { aplicarRevisao(v); },
   revPular: v => { ui.revisao.estado[v] = 'pulado'; },
