@@ -46,6 +46,9 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   e o histórico/ML não troca (importação automática e triagem automática). Arrumar dados → "👫 Pix entre vocês" (`ehEntreCasa`: Pix/TED com o
   nome) corrige os antigos. **Fatura do cartão**: o pagamento só vira TRANSF quando as compras daquele cartão estão no app (`faturaViraTransf`:
   `bancoDaFatura` = banco citado no texto ou o da conta; `cartaoNoApp` = cartão lançado ou conectado na Pluggy); senão fica como despesa.
+  Subcategorias da transferência (cadastradas pelo Gustavo: Pix no crédito, Pix entre contas, Pagamento da fatura): `subTransf(tipo)` acha pelo
+  nome (fatura / crédito / entre|casal|contas); `porSubTransf` nas correções do Arrumar e na importação; `subTransfAuto(l)` no `confirmarItem`
+  e no "Subcategoria pelo histórico" (preenche as antigas).
 - `app.js` — toda a lógica e as telas. Navegação minimalista: **Início · Finanças · Planos · Agenda · Mais**.
   Início (`vInicio`) só tem o essencial: saldo do mês (com Despesa/Receita/Ver extrato), **Próximos compromissos**
   (`cartaoCompromissos`: triagem pendente, contas vencidas e dos próximos 7 dias, fatura do cartão, transações novas do

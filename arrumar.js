@@ -36,6 +36,25 @@ function cartaoNoApp(banco, conectados = []) {
   const b = semAcentoApp(banco), mesmo = x => !b || semAcentoApp(x || '').startsWith(b) || b.startsWith(semAcentoApp(x || '') || '\u0000');
   return conectados.some(mesmo) || db.lancamentos.some(x => x.meio === 'credito' && x.tipo === 'despesa' && mesmo(x.banco));
 }
+/* Subcategorias da transferência (cadastradas pelo Gustavo; acha pelo nome, sem precisar ser igualzinho):
+   fatura → a que tem "fatura"; Pix no Crédito → a que tem "crédito"; entre contas / entre vocês → a que tem "entre", "casal" ou "contas". */
+function subTransf(tipo) {
+  const subs = subsDe(TRANSF), n = s => semAcentoApp(s);
+  if (tipo === 'fatura') return subs.find(s => /fatura/.test(n(s))) || '';
+  if (tipo === 'pixcred') return subs.find(s => /credito/.test(n(s)) && !/fatura/.test(n(s))) || '';
+  return subs.find(s => /entre|casal|contas|propri/.test(n(s)) && !/fatura|credito/.test(n(s))) || '';
+}
+const porSubTransf = (l, tipo) => { const s = subTransf(tipo); if (s) l.subcategoria = s; else delete l.subcategoria; };
+// Qual das três é este lançamento que já é transferência (para preencher os antigos e o que entra pela triagem).
+function subTransfAuto(l) {
+  if (ehFaturaLanc(l)) return subTransf('fatura');
+  const t = textoLanc(l);
+  if (ehCreditoPixNoCredito(l) || /pix cred/.test(t)) return subTransf('pixcred');
+  if (l.tipo === 'despesa' && l.meio !== 'credito' && /pix/.test(t) &&
+    db.lancamentos.some(x => x !== l && ehCreditoPixNoCredito(x) && x.data === l.data && Math.abs(x.valor - l.valor) < 0.005)) return subTransf('pixcred');
+  if (/pix|ted\b|doc\b|transf|entre contas|mesma titularidade/.test(t) || ehEntreCasa(l)) return subTransf('casa');
+  return '';
+}
 const faturaViraTransf = l => ehFaturaLanc(l) && (l.meio === 'credito' || cartaoNoApp(bancoDaFatura(l)));
 
 /* ---------- Pix entre vocês ----------
@@ -195,9 +214,9 @@ function corrigirComConfirmacao(ls, texto, aplicar) {
 }
 const acoesArrumar = {
   arrSemSub: cat => { if (iniciarRevisao({ de: '', ate: '', categoria: cat, subcategoria: '(sem)' })) ui.aba = 'revisao'; },
-  arrFatura: () => corrigirComConfirmacao(achadosArrumar().fatura, 'Pagamentos de fatura → Transferência entre contas (saem de receitas e despesas).', l => { l.categoria = TRANSF; delete l.subcategoria; }),
-  arrCasal: () => corrigirComConfirmacao(achadosArrumar().casal, 'Pix entre vocês → Transferência entre contas (saem de receitas e despesas).', l => { l.categoria = TRANSF; delete l.subcategoria; }),
-  arrPix: () => corrigirComConfirmacao(achadosArrumar().pix.flatMap(p => [p.rec, p.par].filter(Boolean)), 'Pix no Crédito: o Pix da conta e o "crédito liberado" → Transferência entre contas. Fica só a compra no cartão.', l => { l.categoria = TRANSF; }),
+  arrFatura: () => corrigirComConfirmacao(achadosArrumar().fatura, 'Pagamentos de fatura → Transferência entre contas (saem de receitas e despesas).', l => { l.categoria = TRANSF; porSubTransf(l, 'fatura'); }),
+  arrCasal: () => corrigirComConfirmacao(achadosArrumar().casal, 'Pix entre vocês → Transferência entre contas (saem de receitas e despesas).', l => { l.categoria = TRANSF; porSubTransf(l, 'casa'); }),
+  arrPix: () => corrigirComConfirmacao(achadosArrumar().pix.flatMap(p => [p.rec, p.par].filter(Boolean)), 'Pix no Crédito: o Pix da conta e o "crédito liberado" → Transferência entre contas. Fica só a compra no cartão.', l => { l.categoria = TRANSF; porSubTransf(l, 'pixcred'); }),
   arrBancos: () => {
     const b = achadosArrumar().bancos;
     corrigirComConfirmacao(db.lancamentos.filter(l => b[l.banco]), Object.entries(b).map(([de, x]) => `"${de}" → "${x.base}"`).join('\n'), l => { l.banco = b[l.banco].base; });

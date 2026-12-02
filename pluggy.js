@@ -125,20 +125,20 @@ async function importarDoBanco(manual, opts = {}) {
           if (sug.desc) i.desc = sug.desc + (i.parcela && !String(sug.desc).includes(`(${i.parcela}/`) ? ` (${i.parcela}/${i.parcelas})` : '');
           i.titular = opc.titular;
           // Pix entre vocês dois (ou entre as suas contas): sempre transferência entre contas.
-          if (i.entreCasa) { i.categoria = TRANSF; delete i.subcategoria; }
+          if (i.entreCasa) { i.categoria = TRANSF; porSubTransf(i, 'casa'); }
           // Pagamento de fatura de um cartão cujas compras entram no app (conectado ou já lançado): as compras já entram uma a uma,
           // então o pagamento (saída na conta e "pagamento recebido" no cartão) vira transferência e não conta duas vezes no saldo.
           // Cartão que NÃO está no app: o pagamento continua sendo a despesa.
           const x = { ...i, meio: opc.meio, banco: opc.banco };
-          if ((ehPagamentoFatura(i) || ehFaturaLanc(x)) && (opc.meio === 'credito' || cartaoNoApp(bancoDaFatura(x), bancosCartao))) { i.categoria = TRANSF; delete i.subcategoria; }
+          if ((ehPagamentoFatura(i) || ehFaturaLanc(x)) && (opc.meio === 'credito' || cartaoNoApp(bancoDaFatura(x), bancosCartao))) { i.categoria = TRANSF; porSubTransf(i, 'fatura'); }
           // Pix no Crédito: o "crédito liberado" e o Pix que sai da conta se anulam (o gasto é a compra no cartão).
           if (ehCreditoPixNoCredito(i) || (i.tipo === 'despesa' && opc.meio !== 'credito' && /^pix|pix enviado/.test(textoLanc(i)) &&
-            pixCred.some(pc => pc.data === i.data && Math.abs(pc.valor - i.valor) < 0.005))) i.categoria = TRANSF;
+            pixCred.some(pc => pc.data === i.data && Math.abs(pc.valor - i.valor) < 0.005))) { i.categoria = TRANSF; porSubTransf(i, 'pixcred'); }
           confirmarItem(i, t); n++;
         });
         lembrarConta(c, opc, hoje());
         // Pix da conta que entrou numa importação anterior e só agora ganhou o "crédito liberado".
-        pixCred.forEach(pc => { const par = pixDaContaDoCredito({ ...pc, banco: opc.banco }, db.lancamentos); if (par) par.categoria = TRANSF; });
+        pixCred.forEach(pc => { const par = pixDaContaDoCredito({ ...pc, banco: opc.banco }, db.lancamentos); if (par) { par.categoria = TRANSF; porSubTransf(par, 'pixcred'); } });
       } catch (e) { erros.push(`${nomeContaPl(c)}: ${msgErroPonte(e)}`); }
     }
   } catch (e) { erros.push(msgErroPonte(e)); }

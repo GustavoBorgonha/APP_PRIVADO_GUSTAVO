@@ -1376,6 +1376,8 @@ async function arrumarDados(navegador, url, erros) {
     L('e3', 'despesa', 40, '2026-11-04', 'Inter Debito', 'debito', 'Pix: Ana Maria Souza', 'Outros', 'Pix enviado: Ana Maria Souza');
     // Fatura de um cartão que não está no app: continua despesa (senão o gasto some).
     L('g1', 'despesa', 500, '2026-11-06', 'Bradesco', 'debito', 'Pagto fatura Nubank', 'Cartão de crédito', 'PAGTO FATURA CARTAO NUBANK');
+    ['Pix no crédito', 'Pix entre contas', 'Pagamento da fatura'].forEach(s => registrarSub('Transferência entre contas', s));
+    L('k1', 'despesa', 60, '2026-11-08', 'Inter Debito', 'debito', 'Transferência para conta própria', 'Transferência entre contas', 'PIX ENVIADO - CONTA PROPRIA');
     salvar(); render(); });
   await abrirMais(p, 'arrumar');
   await p.waitForSelector('h1:has-text("Arrumar dados")');
@@ -1387,11 +1389,17 @@ async function arrumarDados(navegador, url, erros) {
   await p.click('[data-a=arrCasal]');
   confere(await cat('e1') === 'Transferência entre contas' && await cat('e2') === 'Transferência entre contas' && await cat('e3') === 'Outros',
     'Pix entre o casal vira transferência (pelo nome completo); outra pessoa com o mesmo primeiro nome não');
+  const sub = id => p.evaluate(i => db.lancamentos.find(l => l.id === i).subcategoria, id);
+  confere(await sub('f1') === 'Pagamento da fatura' && await sub('f2') === 'Pagamento da fatura' && await sub('e1') === 'Pix entre contas',
+    'as correções já põem a subcategoria da transferência (fatura, entre contas)');
   confere(await p.evaluate(() => Extrato.preparar([{ memo: 'Pix enviado: Ana Teste Lima', nome: '', tipo: 'despesa', valor: 77, data: '2026-11-20', origem: 'z1' }],
     { lancamentos: db.lancamentos, nomesCasa: nomesDaCasa() })[0].categoria === 'Transferência entre contas'), 'na importação, Pix para o casal já vem como transferência');
   await p.click('[data-a=arrPix]');
   confere(await cat('p1') === 'Transferência entre contas' && await cat('p2') === 'Transferência entre contas' && await cat('p3') === 'Transporte',
     'Pix no Crédito: o Pix da conta e o crédito liberado viram transferência; fica a compra no cartão');
+  confere(await sub('p1') === 'Pix no crédito' && await sub('p2') === 'Pix no crédito', 'Pix no Crédito ganha a subcategoria "Pix no crédito"');
+  await p.click('[data-a=arrSubs]');
+  confere(await sub('k1') === 'Pix entre contas', 'transferência antiga sem subcategoria é preenchida pelo tipo (entre contas)');
   await p.click('[data-a=arrBancos]');
   confere(await p.evaluate(() => db.lancamentos.every(l => ['Inter', 'Bradesco'].includes(l.banco))), '"Inter Debito"/"Inter Crédito" viram "Inter" (o tipo continua guardado)');
   const dupTxt = await p.textContent('.arr-largo:not(.arr-cats-org)');

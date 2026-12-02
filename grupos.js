@@ -262,7 +262,7 @@ function subsPeloHistorico() {
   db.lancamentos.forEach(l => {
     if (l.subcategoria || !l.categoria) return;
     const subs = subsDe(l.categoria); if (!subs.length) return;
-    const sub = subPeloHistorico(l);
+    const sub = (l.categoria === TRANSF && subTransfAuto(l)) || subPeloHistorico(l);
     if (sub) out.push({ l, sub });
   });
   return out;

@@ -606,7 +606,7 @@ function confirmarItem(i, t = ui.triagem) {
   if (typeof i.saldoBanco === 'number') l.saldoBanco = i.saldoBanco;
   if (typeof i.seq === 'number') l.seq = i.seq;
   ['parcela', 'parcelas', 'catBanco', 'cnae', 'contaPluggy'].forEach(k => { if (i[k]) l[k] = i[k]; });   // dados extras da Pluggy
-  const sub = i.subcategoria ?? subPeloHistorico(l); if (sub) l.subcategoria = sub;   // ordem real dentro do extrato (para o saldo do dia bater)   // saldo depois do movimento, como o banco informou
+  const sub = i.subcategoria ?? ((l.categoria === TRANSF && subTransfAuto(l)) || subPeloHistorico(l)); if (sub) l.subcategoria = sub;   // ordem real dentro do extrato (para o saldo do dia bater)   // saldo depois do movimento, como o banco informou
   // Dados gerais do extrato (agência, conta, saldo final, quando foi gerado), para a conta corrente e o histórico.
   const m = i.meta || t.meta || {};
   if (m.agencia) l.loteAgencia = m.agencia;
