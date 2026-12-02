@@ -1515,6 +1515,8 @@ async function gruposDeCategorias(navegador, url, erros) {
   await p.click('[data-a=revLote]');
   confere(await p.evaluate(() => ['h1', 'h2', 'h3'].every(id => { const l = db.lancamentos.find(x => x.id === id); return l.categoria === 'Transferência entre contas' && !l.subcategoria; })),
     'aplicar em todos de uma vez (categoria + subcategoria) a partir do texto');
+  confere(await p.evaluate(() => { registrarSub('Transferência entre contas', 'Entre o casal'); const h = campoSub('name="x"', 'Transferência entre contas', '', '');
+    return !h.includes('disabled') && !h.includes('required') && h.includes('Entre o casal'); }), 'transferência mostra as subcategorias cadastradas (sem obrigar)');
   await ctx.close();
 }
 

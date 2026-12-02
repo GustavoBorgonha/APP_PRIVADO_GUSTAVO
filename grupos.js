@@ -64,9 +64,11 @@ function campoSub(attrs, categoria, valor, _id, opc = {}) {
   const subs = subsDe(categoria);
   if (opc.filtro) return `<select ${attrs}><option value="">Todas</option><option value="(sem)" ${valor === '(sem)' ? 'selected' : ''}>(sem subcategoria)</option>
     ${subs.map(s => `<option value="${esc(s)}" ${s === valor ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>`;
-  if (!subObrigatoria(categoria)) return `<select ${attrs} disabled><option value="">— (não precisa)</option></select>`;
-  return `<select ${attrs} data-subsel data-cat="${esc(categoria)}" required>
-    <option value="">${subs.length ? 'Escolha a subcategoria' : 'Nenhuma cadastrada — cadastre ↓'}</option>
+  const obrig = subObrigatoria(categoria);
+  // Sem categoria, ou "Transferência entre contas" sem nenhuma cadastrada: não precisa. Com cadastradas, mostra (opcional na transferência).
+  if (!categoria || (!obrig && !subs.length && categoria !== TRANSF)) return `<select ${attrs} disabled><option value="">— (não precisa)</option></select>`;
+  return `<select ${attrs} data-subsel data-cat="${esc(categoria)}" ${obrig ? 'required' : ''}>
+    <option value="">${!obrig ? '— (opcional)' : subs.length ? 'Escolha a subcategoria' : 'Nenhuma cadastrada — cadastre ↓'}</option>
     ${subs.map(s => `<option value="${esc(s)}" ${s === valor ? 'selected' : ''}>${esc(s)}</option>`).join('')}
     <option value="${NOVA_SUB}">＋ Cadastrar nova…</option></select>`;
 }
