@@ -1415,3 +1415,6 @@ dialog:has(#org-form) { width: min(980px, calc(100vw - 32px)); }
 .pl-linha .nat { width: fit-content; align-self: flex-start; }
 .arr-chip-btn { cursor: pointer; background: none; color: inherit; font: inherit; padding: 6px 12px; }
 .arr-chip-btn:hover { background: var(--soft-2); }
+/* Campo dentro de uma "caixa" (span) no rótulo — ex.: subcategoria que troca com a categoria: mesmo alinhamento e cor dos outros campos. */
+label > span > select, label > span > input { display: block; width: 100%; margin-top: 6px; color: var(--text); font-weight: 400; min-height: 44px; }
+label > select[data-subsel], label > span > select { height: 44px; }
