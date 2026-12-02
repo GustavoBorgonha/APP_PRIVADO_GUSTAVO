@@ -55,36 +55,47 @@ function campoSub(attrs, categoria, valor, id) {
     <datalist id="${id}">${subsDe(categoria).map(s => `<option value="${esc(s)}">`).join('')}</datalist>`;
 }
 
-/* ---------- sugestão para a tabela (o Gustavo confere antes de salvar; nada é criado sem ele salvar) ---------- */
-const SUGESTAO_GRUPOS = [
-  [/mercado|aliment|delivery|ifood|restaurante|lanche|padaria|acougue|comida|fora de casa/, 'Comida'],
-  [/aluguel|condomin|luz|agua|internet|utensil|eletrodom|movel|moveis|moradia|gas\b|casa/, 'Casa'],
-  [/gasolina|combust|transporte|uber|estacion|moto|carro|pedagio|onibus/, 'Transporte'],
-  [/saude|farmacia|medic|consulta|dentist|exame|academia/, 'Saúde'],
-  [/assinatura|streaming|spotify|netflix|claude|youtube|prime|disney|icloud/, 'Assinaturas'],
-  [/gato|cachorro|pet|racao|areia|veterin/, 'Pets'],
-  [/roupa|barbearia|cabel|cuidados|joia|cosmet|calcado/, 'Pessoal'],
-  [/tarifa|taxa|imposto|juros|iof/, 'Banco e impostos'],
-  [/lazer|passeio|viage|\brifa|aposta|cinema|festa|show/, 'Lazer'],
-  [/curso|faculdade|educa|livro|escola/, 'Educação'],
+/* ---------- sugestão para a tabela (o Gustavo confere antes de salvar; nada é criado sem ele salvar) ----------
+   Sempre para uma categoria que JÁ EXISTE (cadastrada ou usada nos lançamentos): cada família tem nomes de categoria principal
+   em ordem de preferência; a primeira que existir vira a principal e as outras da família viram subcategoria dela.
+   Ex.: "Mercado" → Alimentação › Mercado; "Alimentação - Delivery" → Alimentação › Delivery. Família sem principal = fica como está. */
+const FAMILIAS_CAT = [
+  { re: /mercado|aliment|delivery|ifood|restaurante|lanche|padaria|acougue|comida|fora de casa/, principais: ['Alimentação', 'Comida'], emoji: '🍽️' },
+  { re: /aluguel|condomin|luz|agua|internet|utensil|eletrodom|movel|moveis|moradia|gas\b|casa/, principais: ['Moradia', 'Casa'], emoji: '🏠' },
+  { re: /gasolina|combust|transporte|uber|estacion|moto|carro|pedagio|onibus/, principais: ['Transporte', 'Carro'], emoji: '🚗' },
+  { re: /saude|farmacia|medic|consulta|dentist|exame|academia/, principais: ['Saúde'], emoji: '💊' },
+  { re: /assinatura|streaming|spotify|netflix|claude|youtube|prime|disney|icloud/, principais: ['Assinaturas'], emoji: '📺' },
+  { re: /gato|cachorro|\bpet|racao|areia|veterin/, principais: ['Pets', 'Gatos', 'Cachorro'], emoji: '🐱' },
+  { re: /roupa|barbearia|cabel|cuidados|joia|cosmet|calcado/, principais: ['Cuidados pessoais', 'Pessoal'], emoji: '💈' },
+  { re: /tarifa|taxa|imposto|juros|iof/, principais: ['Banco e impostos', 'Taxas e impostos', 'Taxas/Impostos', 'Impostos', 'Tarifas bancárias'], emoji: '🏦' },
+  { re: /lazer|passeio|viage|\brifa|aposta|cinema|festa|show/, principais: ['Lazer', 'Passeios'], emoji: '🎉' },
+  { re: /curso|faculdade|educa|livro|escola/, principais: ['Educação'], emoji: '📚' },
 ];
 const SUGESTAO_NATUREZA = [
   [/mercado|aluguel|condomin|luz|agua|internet|farmacia|saude|medic|consulta|gasolina|combust|transporte|racao|areia|curso|faculdade|tarifa|taxa|imposto|moradia/, 'essencial'],
   [/fora de casa|delivery|ifood|lanche|streaming|assinatura|lazer|passeio|\brifa|aposta|joia|cinema|festa/, 'futil'],
 ];
-function sugestaoOrganizar(nome) {
+const normCat = n => semAcentoApp(n || '').replace(/[^a-z0-9]/g, '');
+// Nomes que podem ser destino na tabela: categorias de despesa cadastradas + as usadas em despesas sem cadastro + "Outros".
+function catsExistentes() {
+  const cad = listaCategorias().filter(c => c.tipo !== 'receita' && c.nome !== TRANSF).map(c => c.nome);
+  const soltas = db.lancamentos.filter(l => l.tipo === 'despesa' && l.categoria && l.categoria !== TRANSF).map(l => l.categoria);
+  return [...new Set([...cad, ...soltas, 'Outros'])].sort(ordemAlfa);
+}
+function sugestaoOrganizar(nome, existentes = catsExistentes()) {
   const t = semAcentoApp(nome);
   if (/terceiro|transferencia|investiment|cartao de credito|reembolso|outros/.test(t)) return null;
-  const grupo = (SUGESTAO_GRUPOS.find(([re]) => re.test(t)) || [])[1];
   const natureza = (SUGESTAO_NATUREZA.find(([re]) => re.test(t)) || [])[1] || '';
-  if (!grupo) return { categoria: nome, sub: '', natureza };
-  if (semAcentoApp(grupo) === t) return { categoria: grupo, sub: '', natureza };
-  // "Alimentação - Delivery" → sub "Delivery"; "Mercado" → sub "Mercado".
-  const sub = nome.split(/\s+-\s+|\//).map(x => x.trim()).filter(Boolean).pop() || nome;
-  // "Alimentação" sozinha costuma ser comer fora (mercado e delivery já têm as delas).
-  if (/^aliment/i.test(semAcentoApp(sub))) return { categoria: grupo, sub: 'Comer fora', natureza: natureza || 'futil' };
-  return { categoria: grupo, sub, natureza };
+  const fam = FAMILIAS_CAT.find(f => f.re.test(t));
+  const porNorm = new Map(existentes.map(n => [normCat(n), n]));
+  const principal = fam && fam.principais.map(p => porNorm.get(normCat(p))).find(Boolean);
+  if (!principal || normCat(principal) === normCat(nome)) return { categoria: nome, sub: '', natureza };
+  // "Alimentação - Delivery" → "Delivery" (só tira o começo quando é o nome da principal).
+  const partes = nome.split(/\s+-\s+/);
+  const sub = partes.length > 1 && normCat(partes[0]) === normCat(principal) ? partes.slice(1).join(' - ') : nome;
+  return { categoria: principal, sub, natureza };
 }
+const emojiFamilia = nome => (FAMILIAS_CAT.find(f => f.principais.some(p => normCat(p) === normCat(nome))) || {}).emoji || '🏷️';
 
 /* ---------- 🗂️ Organizar / limpar categorias ---------- */
 function linhasOrganizar() {
@@ -99,53 +110,85 @@ function linhasOrganizar() {
       categoria: (x.c && x.c.grupo) || x.nome, sub: x.c && x.c.grupo ? x.nome : '', natureza: (x.c && x.c.natureza) || '' }))
     .sort((a, b) => ordemAlfa(a.nome, b.nome));
 }
-function modalOrganizar() {
+// O que a sugestão muda (para o Arrumar dados mostrar antes de abrir a tabela).
+function mudancasSugeridas() {
+  const ex = catsExistentes();
+  return linhasOrganizar().map(x => ({ x, s: sugestaoOrganizar(x.nome, ex) }))
+    .filter(({ x, s }) => s && x.categoria === x.nome && !x.sub && (s.categoria !== x.nome || s.sub));
+}
+function modalOrganizar(opc = {}) {
   const linhas = linhasOrganizar();
-  const nomesCat = [...new Set([...listaCategorias().map(c => c.nome), ...linhas.map(x => x.categoria)])].sort(ordemAlfa);
+  const existentes = catsExistentes();
+  linhas.forEach(x => { if (!existentes.includes(x.categoria)) existentes.push(x.categoria); });
+  existentes.sort(ordemAlfa);
+  const iCat = n => existentes.indexOf(n);
+  const ex = catsExistentes();
+  const ini = linhas.map(x => {
+    const s = opc.sugerir && x.categoria === x.nome && !x.sub ? sugestaoOrganizar(x.nome, ex) : null;
+    return s ? { categoria: s.categoria, sub: s.sub, natureza: x.natureza || s.natureza } : x;
+  });
   abrirModal(`<h2>🗂️ Organizar categorias</h2>
-    <p class="muted" style="margin-top:-6px">Uma linha para cada categoria de hoje. Diga para qual <b>Categoria</b> e <b>Subcategoria</b> ela vai e a
-      <b>classificação</b>. Ex.: "Alimentação - Delivery" → Comida / Delivery / Fútil. Os lançamentos mudam junto e a categoria antiga sai da lista.
-      Deixando igual, nada muda. Nenhuma categoria é criada sem você salvar.</p>
+    <p class="muted" style="margin-top:-6px">Uma linha para cada categoria de hoje. Escolha em qual <b>Categoria</b> (só as que já existem) ela fica,
+      a <b>Subcategoria</b> e a <b>classificação</b>. Ex.: "Mercado" → Alimentação › Mercado › Essencial. Os lançamentos mudam junto e a
+      categoria antiga sai da lista. Para acabar com uma que não presta, escolha "Outros". As usadas sem cadastro ganham cadastro ao salvar.</p>
     <form class="form" data-f="modal" id="org-form">
       <div class="full acoes"><button type="button" class="btn" data-org="sugerir">✨ Preencher uma sugestão</button>
         <button type="button" class="btn" data-org="limpar">↺ Voltar como está</button></div>
-      <datalist id="org-cats">${nomesCat.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      ${existentes.map((n, i) => `<datalist id="org-sub-${i}">${subsDe(n).map(s => `<option value="${esc(s)}">`).join('')}</datalist>`).join('')}
       <div class="full org-cab"><span>Hoje</span><span>Categoria</span><span>Subcategoria</span><span>Classificação</span></div>
       <div class="full org-lista">${linhas.map((x, k) => `<div class="org-linha" data-k="${k}" data-nome="${esc(x.nome)}">
         <span class="org-nome">${iconeCat(x.nome, 'despesa')} ${esc(x.nome)}<small>${x.n} lanç.${x.c ? '' : ' · sem cadastro'}</small></span>
-        <input name="c${k}" list="org-cats" value="${esc(x.categoria)}" aria-label="Categoria (${esc(x.nome)})" autocomplete="off" required>
-        <input name="s${k}" value="${esc(x.sub)}" placeholder="—" aria-label="Subcategoria (${esc(x.nome)})" autocomplete="off">
+        <select name="c${k}" aria-label="Categoria (${esc(x.nome)})">${existentes.map(n => `<option value="${esc(n)}" ${n === ini[k].categoria ? 'selected' : ''}>${esc(n === x.nome ? n + ' (fica)' : n)}</option>`).join('')}</select>
+        <input name="s${k}" list="org-sub-${iCat(ini[k].categoria)}" value="${esc(ini[k].sub)}" placeholder="—" aria-label="Subcategoria (${esc(x.nome)})" autocomplete="off">
         <select name="n${k}" aria-label="Classificação (${esc(x.nome)})"><option value="">—</option>
-          <option value="essencial" ${x.natureza === 'essencial' ? 'selected' : ''}>Essencial</option><option value="futil" ${x.natureza === 'futil' ? 'selected' : ''}>Fútil</option></select>
+          <option value="essencial" ${ini[k].natureza === 'essencial' ? 'selected' : ''}>Essencial</option><option value="futil" ${ini[k].natureza === 'futil' ? 'selected' : ''}>Fútil</option></select>
       </div>`).join('')}</div>
-      <p class="muted small full" style="margin:0">Dica: para acabar com uma categoria que não presta, escreva em "Categoria" a que deve ficar no lugar (ex.: Outros).</p>
       <div class="modal-acoes full"><button type="button" class="btn" data-a="fecharModal">Cancelar</button><button class="btn pri">Salvar</button></div>
     </form>`, d => aplicarOrganizar(linhas, d));
   const f = $('#org-form');
+  f.addEventListener('change', e => {
+    const m = /^c(\d+)$/.exec(e.target.name || ''); if (!m) return;
+    const k = +m[1], sub = f['s' + k];
+    sub.setAttribute('list', 'org-sub-' + iCat(e.target.value));
+    // Indo para outra categoria sem subcategoria escrita: sugere o próprio nome de hoje como subcategoria.
+    if (e.target.value !== linhas[k].nome && !sub.value) sub.value = linhas[k].nome;
+    if (e.target.value === linhas[k].nome && sub.value === linhas[k].nome) sub.value = '';
+  });
   f.addEventListener('click', e => {
     const b = e.target.closest('[data-org]'); if (!b) return;
     linhas.forEach((x, k) => {
-      if (b.dataset.org === 'limpar') { f['c' + k].value = x.categoria; f['s' + k].value = x.sub; f['n' + k].value = x.natureza; return; }
-      if (f['c' + k].value !== x.nome || f['s' + k].value) return;   // só nas linhas que ainda estão iguais a hoje
-      const s = sugestaoOrganizar(x.nome); if (!s) return;
-      f['c' + k].value = s.categoria; f['s' + k].value = s.sub; if (!f['n' + k].value) f['n' + k].value = s.natureza;
+      if (b.dataset.org === 'limpar') { f['c' + k].value = x.categoria; f['s' + k].value = x.sub; f['n' + k].value = x.natureza; }
+      else if (f['c' + k].value === x.nome && !f['s' + k].value) {   // só nas linhas que ainda estão iguais a hoje
+        const s = sugestaoOrganizar(x.nome, ex); if (!s) return;
+        f['c' + k].value = s.categoria; f['s' + k].value = s.sub; if (!f['n' + k].value) f['n' + k].value = s.natureza;
+      }
+      f['s' + k].setAttribute('list', 'org-sub-' + iCat(f['c' + k].value));
     });
   });
 }
 function aplicarOrganizar(linhas, d) {
-  const mudancas = linhas.map((x, k) => ({ x, cat: String(d['c' + k] || '').trim().replace(/\s+/g, ' '), sub: String(d['s' + k] || '').trim().replace(/\s+/g, ' '), nat: d['n' + k] || '' }))
-    .filter(m => m.cat && (m.cat !== m.x.nome || m.sub || m.nat !== (m.x.natureza || '') || (m.x.c && m.x.c.grupo)));
+  const existentes = catsExistentes();
+  const todas = linhas.map((x, k) => ({ x, cat: String(d['c' + k] || ''), sub: String(d['s' + k] || '').trim().replace(/\s+/g, ' '), nat: d['n' + k] || '' }));
+  // Só categorias que já existem (cadastradas ou usadas): a tabela não cria nenhuma.
+  if (todas.some(m => !existentes.includes(m.cat) && m.cat !== m.x.categoria)) { alert('Escolha a categoria na lista (só as que já existem).'); return false; }
+  const muda = m => m.cat !== m.x.nome || m.sub || m.nat !== (m.x.natureza || '') || (m.x.c && m.x.c.grupo) || !m.x.c;
+  const mudancas = todas.filter(m => m.cat && muda(m));
   if (!mudancas.length) return;
-  const novas = [...new Set(mudancas.map(m => m.cat))].filter(n => !listaCategorias().some(c => semAcentoApp(c.nome) === semAcentoApp(n)));
-  const somem = mudancas.filter(m => semAcentoApp(m.cat) !== semAcentoApp(m.x.nome)).map(m => m.x.nome);
-  if (!confirm(`Organizar categorias?\n\n${novas.length ? `Categorias novas (que você digitou): ${novas.join(', ')}\n` : ''}${somem.length ? `Saem da lista (os lançamentos vão para a nova): ${somem.join(', ')}\n` : ''}${mudancas.filter(m => m.sub).length} vão virar subcategoria.`)) return false;
-  const tipoDe = nome => (listaCategorias().find(c => c.nome === nome) || {}).tipo;
+  // Uma categoria não pode receber outras e, ao mesmo tempo, ir para outra.
+  const saem = new Set(mudancas.filter(m => m.cat !== m.x.nome).map(m => m.x.nome));
+  const errada = mudancas.find(m => m.cat !== m.x.nome && saem.has(m.cat));
+  if (errada) { alert(`"${errada.x.nome}" vai para "${errada.cat}", mas "${errada.cat}" também está indo para outra categoria. Escolha a categoria final.`); return false; }
+  const semCad = n => !listaCategorias().some(c => c.nome === n);
+  const ganham = [...new Set(mudancas.map(m => m.cat))].filter(semCad);
+  const somem = mudancas.filter(m => m.cat !== m.x.nome).map(m => `${m.x.nome} → ${m.cat}${m.sub ? ' › ' + m.sub : ''}`);
+  if (!confirm(`Organizar categorias?\n\n${somem.length ? `Saem da lista (os lançamentos vão junto):\n${somem.join('\n')}\n\n` : ''}${ganham.length ? `Ganham cadastro (já eram usadas): ${ganham.join(', ')}\n` : ''}${mudancas.filter(m => m.sub).length} subcategoria(s).`)) return false;
+  const tipoUso = nome => { const ts = new Set(db.lancamentos.filter(l => l.categoria === nome).map(l => l.tipo)); return ts.size > 1 ? 'ambos' : 'despesa'; };
   mudancas.forEach(m => {
-    // Categoria de destino: a que existe (mesmo nome, sem diferença de acento) ou uma nova com o ícone da antiga.
-    let destino = listaCategorias().find(c => semAcentoApp(c.nome) === semAcentoApp(m.cat));
+    // Destino: a categoria que existe; a usada sem cadastro ganha cadastro (ícone da família).
+    let destino = listaCategorias().find(c => c.nome === m.cat);
     if (!destino) {
       db.categorias = db.categorias || [];
-      db.categorias.push({ id: 'cat-' + uid(), nome: m.cat, tipo: tipoDe(m.x.nome) === 'ambos' ? 'ambos' : 'despesa', emoji: (m.x.c && m.x.c.emoji) || '🏷️', img: (m.x.c && m.x.c.img) || '' });
+      db.categorias.push({ id: 'cat-' + uid(), nome: m.cat, tipo: tipoUso(m.cat), emoji: emojiFamilia(m.cat), img: '' });
       versaoCats++;
       destino = listaCategorias().find(c => c.nome === m.cat);
     }
@@ -167,6 +210,26 @@ function aplicarOrganizar(linhas, d) {
     versaoCats++;
   });
   reagir('feliz', 'Categorias organizadas! 🗂️');
+}
+
+/* ---------- Arrumar dados: categorias sem uso e subcategoria pelo histórico ---------- */
+// Cadastradas sem nenhum lançamento/agendado e sem subcategorias (nem servem de principal na sugestão).
+function catsSemUso() {
+  const usadas = new Set([...db.lancamentos, ...(db.agendados || [])].map(o => o.categoria));
+  const principais = new Set(mudancasSugeridas().map(m => m.s.categoria));
+  return listaCategorias().filter(c => !CATS_FIXAS.includes(c.nome) && !usadas.has(c.nome) && !(c.subs || []).length && !principais.has(c.nome));
+}
+// Lançamentos sem subcategoria numa categoria que já tem subcategorias: o histórico do estabelecimento ou o nome da sub no texto.
+function subsPeloHistorico() {
+  const out = [];
+  db.lancamentos.forEach(l => {
+    if (l.subcategoria || !l.categoria) return;
+    const subs = subsDe(l.categoria); if (!subs.length) return;
+    let sub = subPeloHistorico(l);
+    if (!sub) { const t = normCat(`${l.desc} ${l.bruto || ''}`); sub = subs.find(s => normCat(s).length >= 4 && t.includes(normCat(s))) || ''; }
+    if (sub) out.push({ l, sub });
+  });
+  return out;
 }
 
 /* ---------- Finanças: para onde foi o dinheiro (categoria → subcategorias) e essencial × fútil ---------- */
@@ -204,4 +267,17 @@ function cartaoParaOnde(despesas) {
 
 const acoesGrupos = {
   organizarGrupos: () => modalOrganizar(),
+  organizarSugestao: () => modalOrganizar({ sugerir: true }),
+  arrApagarCat: nome => {
+    const c = catsSemUso().find(x => x.nome === nome); if (!c || !confirm(`Apagar a categoria "${nome}"? Ela não tem nenhum lançamento.`)) return;
+    db.categorias = (db.categorias || []).filter(x => x.id !== c.id);
+    if (c.padrao) db.categorias.push({ id: c.id, excluida: true });
+    versaoCats++;
+  },
+  arrSubs: () => {
+    const lista = subsPeloHistorico();
+    if (!lista.length || !confirm(`Preencher a subcategoria de ${lista.length} lançamento${lista.length === 1 ? '' : 's'} pelo histórico?`)) return;
+    lista.forEach(({ l, sub }) => { l.subcategoria = sub; });
+    reagir('feliz', 'Subcategorias preenchidas! 🗂️');
+  },
 };

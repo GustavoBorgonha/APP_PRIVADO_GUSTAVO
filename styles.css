@@ -1404,3 +1404,12 @@ button.chip.ativo { background: var(--ink); color: var(--ink-text); border-color
 .sub-lista { display: grid; gap: 6px; margin-bottom: 6px; }
 .sub-linha { display: grid; grid-template-columns: 1fr 120px auto; gap: 8px; align-items: center; }
 .sub-linha[hidden] { display: none; }
+
+/* Arrumar dados: categorias */
+.arr-h3 { font-size: 15px; margin: 16px 0 4px; }
+.arr-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.arr-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; }
+.arr-chip .ic-cat, .arr-chip img { width: 18px; height: 18px; }
+.arr-cats-org .acoes { margin-top: 10px; }
+dialog:has(#org-form) { width: min(980px, calc(100vw - 32px)); }
+.pl-linha .nat { width: fit-content; align-self: flex-start; }

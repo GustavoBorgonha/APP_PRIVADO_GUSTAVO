@@ -225,9 +225,14 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   Subcategoria em todas as telas: lançamento, triagem (`subManual`), triagem automática, revisão (filtro e cartão), lançamentos futuros
   (`a.subcategoria` passa para o lançamento), extrato e busca, chat/IA (o resumo lista as subs), importação da Pluggy, planilha CSV
   (colunas Subcategoria e Classificação). `memoriaHistorico` devolve também a subcategoria; o `ML` continua só na categoria.
-  "🗂️ Organizar" (`modalOrganizar`, na tela Categorias e em Finanças): tabela Hoje | Categoria | Subcategoria | Classificação para LIMPAR
-  categorias (ex.: "Alimentação - Delivery" → Comida › Delivery, Fútil); "✨ Preencher uma sugestão" (`sugestaoOrganizar`,
-  `SUGESTAO_GRUPOS`/`SUGESTAO_NATUREZA`) só preenche; `aplicarOrganizar` muda lançamentos/agendados/triagem e tira as antigas da lista.
+  "🗂️ Organizar" (`modalOrganizar(opc)`, na tela Categorias, em Finanças e no Arrumar dados): tabela Hoje | Categoria | Subcategoria |
+  Classificação para LIMPAR categorias. A Categoria é um <select> só com as que JÁ EXISTEM (`catsExistentes`: cadastradas de despesa + usadas
+  sem cadastro + Outros) — a tabela nunca cria categoria nova; a usada sem cadastro ganha cadastro ao salvar. Sugestão (`sugestaoOrganizar`,
+  `FAMILIAS_CAT` com nomes de principal em ordem de preferência + `SUGESTAO_NATUREZA`): a primeira principal da família que existir recebe as
+  outras como sub (ex.: Mercado → Alimentação › Mercado; "Alimentação - Delivery" → Alimentação › Delivery); sem principal, fica. Não deixa
+  uma categoria receber outras e sair ao mesmo tempo. `aplicarOrganizar` muda lançamentos/agendados/triagem e tira as antigas da lista.
+  Arrumar dados (`cartaoArrumarCats`): `mudancasSugeridas` → "Revisar na tabela" (`organizarSugestao`), `catsSemUso` (cadastradas sem
+  lançamento/agendado → apagar) e `subsPeloHistorico` (sub pelo mesmo estabelecimento ou nome da sub no texto → "Preencher").
   Finanças: `cartaoParaOnde` soma por categoria (abre as subs) e mostra a barra essencial × fútil.
 - `cidades.js` + `planilha-config.js` — tela "Cidades de SC" (aba interna `cidades`, entrada pelo cartão em
   Planos), espelho da planilha do Google "Cidades_SC_visitadas" (aba Cidades). A planilha é a fonte: o app

@@ -70,6 +70,7 @@ function vArrumar() {
     <h1 style="margin-top:10px">🧹 Arrumar dados</h1>
     <p class="sub">O que está contando duas vezes ou repetido. Cada correção mostra antes o que muda; dá para desfazer editando o lançamento.</p>
     <div class="arr-grade">
+      ${cartaoArrumarCats()}
       <section class="card"><h2>💳 Pagamento de fatura</h2>
         <p class="muted small">As compras do cartão já entram uma a uma. O pagamento da fatura (saída na conta) e o "pagamento recebido" no cartão
           não são gasto nem receita: viram <b>Transferência entre contas</b>.</p>
@@ -107,6 +108,33 @@ function vArrumar() {
           : ok('Nenhum possível duplicado.')}
       </section>
     </div>`;
+}
+
+// 🗂️ Primeiro passo da organização: sugestão de categoria › subcategoria (sempre para uma que já existe), sem uso e subcategoria pelo histórico.
+function cartaoArrumarCats() {
+  const sug = mudancasSugeridas(), semUso = catsSemUso(), subs = subsPeloHistorico();
+  const semCad = linhasOrganizar().filter(x => !x.c);
+  const linha = ({ x, s }) => `<div class="pl-linha pl-sub"><span>${esc(x.nome)} → <b>${esc(s.categoria)}${s.sub ? ' › ' + esc(s.sub) : ''}</b>
+    ${seloNatureza(s.natureza)}${x.c ? '' : ' <small class="muted">sem cadastro</small>'}</span><b>${x.n}</b></div>`;
+  return `<section class="card arr-largo arr-cats-org"><h2>🗂️ Categorias e subcategorias</h2>
+    <p class="muted small">Comece por aqui. A sugestão junta categorias da mesma família dentro de uma que <b>já existe</b>
+      (ex.: Mercado → Alimentação › Mercado) — nenhuma categoria nova é inventada. Você confere tudo na tabela antes de salvar.</p>
+    ${sug.length ? `${sug.slice(0, 8).map(linha).join('')}
+      ${sug.length > 8 ? `<details><summary class="muted small">Ver mais ${sug.length - 8}</summary>${sug.slice(8).map(linha).join('')}</details>` : ''}
+      <div class="acoes"><button class="btn pri" data-a="organizarSugestao">Revisar na tabela (${sug.length})</button>
+        <button class="btn" data-a="organizarGrupos">Abrir a tabela vazia</button></div>`
+      : `<p class="arr-ok">✓ Nenhuma sugestão nova de subcategoria.</p><button class="btn" data-a="organizarGrupos">🗂️ Abrir a tabela</button>`}
+    ${semCad.length ? `<p class="muted small" style="margin:10px 0 0">${semCad.length} usada${semCad.length === 1 ? '' : 's'} sem cadastro (${semCad.slice(0, 6).map(x => esc(x.nome)).join(', ')}${semCad.length > 6 ? '…' : ''}):
+      ganham cadastro quando você salvar a tabela.</p>` : ''}
+    ${semUso.length ? `<h3 class="arr-h3">Sem nenhum lançamento</h3><p class="muted small">Cadastradas, mas nunca usadas. Apague as que não servem.</p>
+      <div class="arr-chips">${semUso.map(c => `<span class="arr-chip">${iconeCat(c.nome, c.tipo)} ${esc(c.nome)} <small class="muted">${c.tipo === 'receita' ? 'receita' : ''}</small>
+        <button class="x" data-a="arrApagarCat" data-v="${esc(c.nome)}" title="Apagar">🗑</button></span>`).join('')}</div>` : ''}
+    ${subs.length ? `<h3 class="arr-h3">Subcategoria pelo histórico</h3><p class="muted small">${subs.length} lançamento${subs.length === 1 ? '' : 's'} sem subcategoria
+      que dá para preencher (mesmo estabelecimento já tem subcategoria, ou o nome dela aparece no texto).</p>
+      <details><summary class="muted small">Ver</summary>${subs.slice(0, 60).map(({ l, sub }) => `<div class="pl-linha pl-sub"><span>${esc(l.desc)}
+        <small>${fmtData(l.data)} · ${esc(l.categoria)} › <b>${esc(sub)}</b></small></span><b>${din(l.valor)}</b></div>`).join('')}</details>
+      <button class="btn pri" data-a="arrSubs">Preencher ${subs.length}</button>` : ''}
+  </section>`;
 }
 
 function corrigirComConfirmacao(ls, texto, aplicar) {
