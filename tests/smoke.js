@@ -1494,6 +1494,27 @@ async function gruposDeCategorias(navegador, url, erros) {
   confere(await p.evaluate(() => { db.lancamentos.push({ id: 'g9', tipo: 'despesa', desc: 'iFood', bruto: 'IFOOD *PEDIDO', categoria: 'Alimentação', subcategoria: 'Delivery', valor: 30, data: hoje() });
     const m = memoriaHistorico()({ tipo: 'despesa', bruto: 'IFOOD *PEDIDO', desc: 'x' }); return m.categoria === 'Alimentação' && m.subcategoria === 'Delivery'; }),
     'o histórico sugere categoria e subcategoria (mesmo texto do banco)');
+  // Revisar por texto em todas as categorias e aplicar em todos de uma vez.
+  await p.evaluate(() => {
+    db.lancamentos.push({ id: 'h1', tipo: 'despesa', desc: 'Pix: Ana Xavier', categoria: 'Outros', valor: 10, data: hoje() },
+      { id: 'h2', tipo: 'despesa', desc: 'Pix: Ana Xavier', categoria: 'Alimentação', subcategoria: 'Delivery', valor: 20, data: hoje() },
+      { id: 'h3', tipo: 'receita', desc: 'Pix recebido', bruto: 'PIX RECEBIDO ANA XAVIER', categoria: 'Outros', valor: 30, data: hoje() });
+    salvar(); ui.revisao = null; ui.aba = 'revisao'; render(); });
+  await p.fill('form[data-f=revisaoInicio] [name=texto]', 'ana xavier');
+  await p.check('form[data-f=revisaoInicio] [name=todas]');
+  await p.click('[data-a=revPeriodo][data-v=tudo]');
+  await p.click('form[data-f=revisaoInicio] button.pri');
+  confere(await p.evaluate(() => ui.revisao && ui.revisao.ids.length === 3), 'revisar por texto em todas as categorias (descrição e texto do banco)');
+  await p.fill('#rev-filtro', 'recebido');
+  await p.waitForSelector('.rev-lote >> text=1 lançamento com "recebido"');
+  confere(await p.locator('.tri.rev').count() === 1, 'dentro da tela, o filtro de texto mostra só os que batem');
+  await p.fill('#rev-filtro', '');
+  await p.waitForFunction(() => document.querySelectorAll('.tri.rev').length === 3);
+  await p.click('.rev-lote-det summary');
+  await escolher(p, '#rev-lote-cat', 'Transferência entre contas');
+  await p.click('[data-a=revLote]');
+  confere(await p.evaluate(() => ['h1', 'h2', 'h3'].every(id => { const l = db.lancamentos.find(x => x.id === id); return l.categoria === 'Transferência entre contas' && !l.subcategoria; })),
+    'aplicar em todos de uma vez (categoria + subcategoria) a partir do texto');
   await ctx.close();
 }
 

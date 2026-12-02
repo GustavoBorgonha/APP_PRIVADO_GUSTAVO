@@ -103,6 +103,9 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   pelo histórico sem contar a própria categoria (`memoriaHistorico(filtro)`), com "Aplicar sugestões".
   O seletor de categoria dessa tela usa a fonte `periodo`: mostra quantos lançamentos cada categoria tem
   entre o De/Até do formulário (com movimento primeiro; sem movimento apagadas).
+  Texto: campo "Texto" no filtro (`casaBusca`: descrição, texto do banco, valor…) + "Em todas as categorias" (`r.todas`, sem sugestões);
+  dentro da tela, `#rev-filtro` (`r.filtro`, `pendentesRev`) filtra os cartões e "⚡ Aplicar em todos os filtrados" (`cartaoLoteRev`,
+  `revLote`, `r.lote`) aplica categoria + subcategoria (+ descrição opcional) em todos de uma vez (pula os de tipo incompatível).
   **Conta corrente** (`vContas`, aba `contas`): cada conta = banco + meio + titular (`chaveConta`), lista
   cada movimento (inclusive transferências) com o saldo depois dele; saldo começa em zero no 1º lançamento.
 - `agenda.js` — **Lançamentos futuros** (aba interna `agenda`, aberta por Finanças): `db.agendados` (coleção

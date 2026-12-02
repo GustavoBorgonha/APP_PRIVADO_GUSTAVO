@@ -22,19 +22,25 @@ const inicioDoMes = m => m + '-01';
 
 function iniciarRevisao(d) {
   const de = d.de || '0000-01-01', ate = d.ate || '9999-12-31', categoria = d.categoria, subFiltro = String(d.subcategoria || '').trim();
-  if (!categoria) { alert('Escolha a categoria para revisar.'); return false; }
-  const ids = db.lancamentos.filter(l => l.categoria === categoria && l.data >= de && l.data <= ate &&
-    (!subFiltro || (subFiltro === '(sem)' ? !subsDe(l.categoria).includes(l.subcategoria) : l.subcategoria === subFiltro)))
+  // Texto (como a busca do extrato: descrição, texto do banco, valor…). "Em todas as categorias" usa só o texto e o período.
+  const texto = String(d.texto || '').trim(), todas = !!d.todas;
+  if (todas && !texto) { alert('Escreva o texto para procurar em todas as categorias (ex.: o nome de uma pessoa ou loja).'); return false; }
+  if (!todas && !categoria) { alert('Escolha a categoria para revisar.'); return false; }
+  const ids = db.lancamentos.filter(l => l.data >= de && l.data <= ate && (todas || (l.categoria === categoria &&
+    (!subFiltro || (subFiltro === '(sem)' ? !subsDe(l.categoria).includes(l.subcategoria) : l.subcategoria === subFiltro)))) &&
+    (!texto || casaBusca(l, texto)))
     .sort((a, b) => b.data.localeCompare(a.data)).map(l => l.id);
-  if (!ids.length) { alert(`Não há lançamentos em "${categoria}${subFiltro ? ' › ' + subFiltro : ''}" nesse período.`); return false; }
-  const sugerir = memoriaHistorico(l => l.categoria !== categoria);
+  if (!ids.length) { alert(`Não há lançamentos ${todas ? '' : `em "${categoria}${subFiltro ? ' › ' + subFiltro : ''}" `}${texto ? `com "${texto}" ` : ''}nesse período.`); return false; }
   const sug = {};
-  ids.forEach(id => {
-    const l = lancPorId(id), s = sugerir({ ...l, bruto: l.bruto || '' });
-    if (s && s.categoria && s.categoria !== categoria) sug[id] = s.categoria;
-  });
-  guardarFiltroRev({ de: d.de || '', ate: d.ate || '', categoria, subcategoria: subFiltro });
-  ui.revisao = { de: d.de || '', ate: d.ate || '', categoria, subcategoria: subFiltro, ids, estado: {}, edit: {}, sug, mostrar: 10 };
+  if (!todas) {
+    const sugerir = memoriaHistorico(l => l.categoria !== categoria);
+    ids.forEach(id => {
+      const l = lancPorId(id), s = sugerir({ ...l, bruto: l.bruto || '' });
+      if (s && s.categoria && s.categoria !== categoria) sug[id] = s.categoria;
+    });
+  }
+  guardarFiltroRev({ de: d.de || '', ate: d.ate || '', categoria, subcategoria: subFiltro, texto, todas });
+  ui.revisao = { de: d.de || '', ate: d.ate || '', categoria: todas ? '' : categoria, subcategoria: todas ? '' : subFiltro, texto, todas, filtro: '', lote: {}, ids, estado: {}, edit: {}, sug, mostrar: 10 };
   return true;
 }
 
@@ -78,6 +84,8 @@ function vRevisao() {
           <label>De<input type="date" name="de" value="${esc(ult.de)}"></label>
           <label>Até<input type="date" name="ate" value="${esc(ult.ate)}"></label>
           <label class="full">Categoria${seletorCat('name="categoria" id="rev-cat"', 'periodo', ult.categoria || 'Outros', 'Escolha a categoria')}</label>
+          <label class="full">Texto <small class="muted">(opcional: descrição, texto do banco ou valor)</small><input name="texto" value="${esc(ult.texto || '')}" placeholder="🔎 ex.: Sara, Uber, iFood" autocomplete="off"></label>
+          <label class="full" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="todas" ${ult.todas ? 'checked' : ''} style="margin:0"> Em todas as categorias (usa só o texto e o período)</label>
           <label class="full">Subcategoria <small class="muted">(opcional; "(sem)" = só os sem subcategoria)</small><span id="rev-sub-caixa">${campoSub('name="subcategoria"', ult.categoria || 'Outros', ult.subcategoria || '', 'rev-sub-filtro', { filtro: true })}</span></label>
           <div class="acoes full rev-atalhos">
             <span class="muted small">Período rápido:</span>
@@ -91,7 +99,7 @@ function vRevisao() {
       </div>`;
   }
   const lancs = r.ids.map(lancPorId).filter(Boolean);
-  const pend = lancs.filter(l => !r.estado[l.id]);
+  const pend = pendentesRev(r), todosPend = lancs.filter(l => !r.estado[l.id]).length;
   const feitos = lancs.length - pend.length;
   const mudou = lancs.filter(l => r.estado[l.id] === 'mudou').length, pulou = lancs.filter(l => r.estado[l.id] === 'pulado').length;
   const comSug = pend.filter(l => r.sug[l.id]).length;
@@ -99,7 +107,8 @@ function vRevisao() {
   return `
     <div class="topo">
       <div>${volta}<h1 style="margin-top:10px">Revisar categoria</h1>
-        <p class="sub" style="margin:0"><span class="selo">${iconeCat(r.categoria, 'despesa')} ${esc(r.categoria)}${r.subcategoria ? ' › ' + esc(r.subcategoria) : ''}</span> ${periodo}</p></div>
+        <p class="sub" style="margin:0"><span class="selo">${r.todas ? '🗂️ Todas as categorias' : `${iconeCat(r.categoria, 'despesa')} ${esc(r.categoria)}${r.subcategoria ? ' › ' + esc(r.subcategoria) : ''}`}</span>
+          ${r.texto ? `<span class="selo">🔎 "${esc(r.texto)}"</span>` : ''} ${periodo}</p></div>
       <div class="acoes">${comSug ? `<button class="btn pri" data-a="revAplicarSug">⚡ Aplicar sugestões (${comSug})</button>` : ''}
         ${pend.length > 1 ? `<button class="btn" data-a="revPularTodos">Pular todos (${pend.length})</button>` : ''}
         <button class="btn" data-a="revNova">Trocar filtro</button>
@@ -110,12 +119,33 @@ function vRevisao() {
         <span class="muted">${mudou} ${mudou === 1 ? 'mudou' : 'mudaram'} · ${pulou} ${pulou === 1 ? 'pulado' : 'pulados'}</span></div>
       <div class="barra"><i style="width:${lancs.length ? feitos / lancs.length * 100 : 0}%"></i></div>
     </div>
+    ${todosPend ? cartaoLoteRev(r, pend) : ''}
     ${pend.length ? `<div class="tri-lista">${pend.slice(0, r.mostrar).map(cartaoRevisao).join('')}</div>
       ${pend.length > r.mostrar ? `<div class="acoes" style="justify-content:center;margin:-2px 0 16px">
         <button class="btn" data-a="revMais">Mostrar mais (${pend.length - r.mostrar} restantes)</button></div>` : ''}`
+      : todosPend ? `<div class="card vazio">Nenhum lançamento com "${esc(r.filtro)}". <button class="link" data-a="revLimparFiltro">Limpar o filtro</button></div>`
       : `<div class="card vazio">${panda('feliz')}<strong style="color:var(--text);font-size:17px">Revisão concluída!</strong><br>
           ${mudou} ${mudou === 1 ? 'lançamento mudou' : 'lançamentos mudaram'} de categoria ou descrição.
           <div class="acoes" style="justify-content:center;margin-top:14px"><button class="btn pri" data-a="revNova">Revisar outra categoria</button></div></div>`}`;
+}
+
+// Pendentes que passam no filtro de texto de dentro da tela.
+const pendentesRev = r => r.ids.map(lancPorId).filter(l => l && !r.estado[l.id] && (!r.filtro || casaBusca(l, r.filtro)));
+// "Tudo de um texto só": filtra os cartões por texto e aplica categoria/subcategoria/descrição em todos os filtrados.
+function cartaoLoteRev(r, pend) {
+  const lt = r.lote || {};
+  return `<div class="card rev-lote">
+    <input type="search" id="rev-filtro" value="${esc(r.filtro || '')}" placeholder="🔎 Filtrar estes lançamentos por texto (ex.: Sara, Uber, 45,90)" aria-label="Filtrar por texto" autocomplete="off">
+    ${r.filtro ? `<p class="muted small" style="margin:8px 0 0">${pend.length} lançamento${pend.length === 1 ? '' : 's'} com "${esc(r.filtro)}".</p>` : ''}
+    <details class="rev-lote-det" ${lt.aberto || r.filtro ? 'open' : ''}><summary>⚡ Aplicar em todos os ${pend.length} ${r.filtro ? 'filtrados' : 'que faltam'}</summary>
+      <div class="rev-lote-campos">
+        <label>Categoria${seletorCat('id="rev-lote-cat"', 'mover:', lt.categoria || '', 'Categoria para todos')}</label>
+        <label>Subcategoria<span id="rev-lote-sub">${campoSub('id="rev-lote-subsel"', lt.categoria || '', lt.sub || '', '')}</span></label>
+        <label class="larga">Descrição <small class="muted">(opcional; vazio = mantém a de cada um)</small><input id="rev-lote-desc" value="${esc(lt.desc || '')}" autocomplete="off"></label>
+      </div>
+      <div class="acoes"><button class="btn pri" data-a="revLote" ${pend.length ? '' : 'disabled'}>Aplicar em ${pend.length}</button></div>
+    </details>
+  </div>`;
 }
 
 // Aplica a escolha de um cartão no lançamento.
@@ -134,14 +164,50 @@ function aplicarRevisao(id, usarSug = true) {
 document.addEventListener('change', e => {
   if (e.target.id === 'rev-cat' && $('#rev-sub-caixa')) $('#rev-sub-caixa').innerHTML = campoSub('name="subcategoria"', e.target.value, '', 'rev-sub-filtro', { filtro: true });
 });
+// Filtro de texto de dentro da tela (redesenha enquanto digita e devolve o foco) e campos do "aplicar em todos".
+let tempoRevFiltro;
+document.addEventListener('input', e => {
+  const r = ui.revisao; if (!r) return;
+  if (e.target.id === 'rev-lote-desc') { r.lote = { ...(r.lote || {}), desc: e.target.value }; return; }
+  if (e.target.id !== 'rev-filtro') return;
+  clearTimeout(tempoRevFiltro);
+  const v = e.target.value;
+  tempoRevFiltro = setTimeout(() => {
+    r.filtro = v.trim(); r.mostrar = 10; render();
+    const inp = $('#rev-filtro'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  }, 250);
+});
+document.addEventListener('change', e => {
+  const r = ui.revisao; if (!r) return;
+  if (e.target.id === 'rev-lote-cat') {
+    r.lote = { ...(r.lote || {}), categoria: e.target.value, sub: '', aberto: true };
+    $('#rev-lote-sub').innerHTML = campoSub('id="rev-lote-subsel"', e.target.value, '', '');
+  }
+  if (e.target.id === 'rev-lote-subsel') r.lote = { ...(r.lote || {}), sub: e.target.value, aberto: true };
+});
 const acoesRevisao = {
+  revLimparFiltro: () => { ui.revisao.filtro = ''; },
+  revLote: () => {
+    const r = ui.revisao, lt = r.lote || {}, alvo = pendentesRev(r);
+    if (!lt.categoria) return alert('Escolha a categoria para aplicar em todos.');
+    if (!subValida(lt.categoria, lt.sub || '')) return avisoSub(lt.categoria);
+    const tipoCat = (infoCat(lt.categoria) || {}).tipo || 'ambos';
+    const ok = alvo.filter(l => tipoCat === 'ambos' || tipoCat === l.tipo), fora = alvo.length - ok.length;
+    if (!ok.length) return alert(`Nenhum lançamento é do tipo de "${lt.categoria}" (${tipoCat}).`);
+    const desc = String(lt.desc || '').trim();
+    if (!confirm(`Aplicar em ${ok.length} lançamento${ok.length === 1 ? '' : 's'}:\n${lt.categoria}${lt.sub ? ' › ' + lt.sub : ''}${desc ? `\nDescrição: ${desc}` : ''}` +
+      `${fora ? `\n\n${fora} fica${fora === 1 ? '' : 'm'} de fora: ${fora === 1 ? 'é' : 'são'} de outro tipo (receita × despesa).` : ''}`)) return;
+    ok.forEach(l => { r.edit[l.id] = { ...(r.edit[l.id] || {}), categoria: lt.categoria, subcategoria: lt.sub || '', ...(desc ? { desc } : {}) }; aplicarRevisao(l.id, false); });
+    r.filtro = ''; r.lote = {};
+    reagir('feliz', `${ok.length} de uma vez! ⚡`);
+  },
   revConfirmar: v => { aplicarRevisao(v); },
   revPular: v => { ui.revisao.estado[v] = 'pulado'; },
   revMais: () => { ui.revisao.mostrar += 10; },
   revNova: () => { ui.revisao = null; },
   // Pular todos: os que faltam ficam como estão (nada muda neles).
   revPularTodos: () => {
-    const r = ui.revisao, ids = r.ids.filter(id => !r.estado[id]);
+    const r = ui.revisao, ids = pendentesRev(r).map(l => l.id);
     if (!confirm(`Pular ${ids.length === 1 ? 'o lançamento que falta' : `os ${ids.length} lançamentos que faltam`}?\nEles continuam com a categoria de hoje.`)) return;
     ids.forEach(id => { r.estado[id] = 'pulado'; });
   },

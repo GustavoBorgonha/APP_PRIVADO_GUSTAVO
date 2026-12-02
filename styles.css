@@ -1418,3 +1418,12 @@ dialog:has(#org-form) { width: min(980px, calc(100vw - 32px)); }
 /* Campo dentro de uma "caixa" (span) no rótulo — ex.: subcategoria que troca com a categoria: mesmo alinhamento e cor dos outros campos. */
 label > span > select, label > span > input { display: block; width: 100%; margin-top: 6px; color: var(--text); font-weight: 400; min-height: 44px; }
 label > select[data-subsel], label > span > select { height: 44px; }
+
+/* Revisar categoria: filtro de texto + aplicar em todos */
+.rev-lote { margin-bottom: 16px; }
+.rev-lote-det { margin-top: 10px; }
+.rev-lote-det summary { cursor: pointer; font-weight: 600; }
+.rev-lote-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; margin: 12px 0; }
+.rev-lote-campos .larga { grid-column: 1 / -1; }
+@media (max-width: 600px) { .rev-lote-campos { grid-template-columns: 1fr; } }
+.seletor-ic.vazio { padding: 0; margin: 0; height: 32px; min-height: 0; }
