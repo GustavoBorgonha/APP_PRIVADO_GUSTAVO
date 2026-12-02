@@ -24,10 +24,41 @@ function pixDaContaDoCredito(rec, lista) {
     l.data === rec.data && (l.banco || '') === (rec.banco || '') && /^pix|pix enviado/.test(textoLanc(l)));
 }
 const temCartaoLancado = () => db.lancamentos.some(l => l.meio === 'credito' && l.tipo === 'despesa');
+// Para qual cartão vai o pagamento da fatura: banco citado no texto (ex.: "PAGTO FATURA NUBANK") ou o mesmo banco da conta.
+const palavraEm = (t, p) => new RegExp(`(^|[^a-z0-9])${p.replace(/[^a-z0-9]/g, '.')}($|[^a-z0-9])`).test(t);
+function bancoDaFatura(l) {
+  const t = textoLanc(l);
+  return Extrato.BANCOS.find(b => semAcentoApp(b) !== semAcentoApp(l.banco || '') && palavraEm(t, semAcentoApp(b))) || l.banco || '';
+}
+// As compras desse cartão estão no app (lançadas ou cartão conectado na Pluggy)? Então pagar a fatura é só dinheiro indo da conta
+// para o cartão: transferência. Se o cartão não está no app, o pagamento da fatura é o próprio gasto (fica como despesa).
+function cartaoNoApp(banco, conectados = []) {
+  const b = semAcentoApp(banco), mesmo = x => !b || semAcentoApp(x || '').startsWith(b) || b.startsWith(semAcentoApp(x || '') || '\u0000');
+  return conectados.some(mesmo) || db.lancamentos.some(x => x.meio === 'credito' && x.tipo === 'despesa' && mesmo(x.banco));
+}
+const faturaViraTransf = l => ehFaturaLanc(l) && (l.meio === 'credito' || cartaoNoApp(bancoDaFatura(l)));
+
+/* ---------- Pix entre vocês ----------
+   Nomes da casa (primeiro + último nome): o do login, o "Nome completo no banco" de cada pessoa (Configurações → Pessoas), o nome
+   das pessoas quando tem sobrenome e o dono das contas da Pluggy. Pix/TED com um desses nomes = transferência entre contas. */
+const LIGA_NOME = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
+function nomesDaCasa() {
+  const contas = (typeof cacheBancos !== 'undefined' && cacheBancos && cacheBancos.contas) || [];
+  const fontes = [App.usuario?.nome, ...(db.pessoas || []).flatMap(p => [p.nomeBanco, p.nome]), ...contas.map(c => c.dono)];
+  const out = new Map();
+  fontes.forEach(n => {
+    const ps = semAcentoApp(n).split(/[^a-z0-9]+/).filter(p => p.length > 2 && !LIGA_NOME.has(p));
+    if (ps.length >= 2) out.set(ps[0] + ' ' + ps[ps.length - 1], [ps[0], ps[ps.length - 1]]);
+  });
+  return [...out.values()];
+}
+const ehEntreCasa = (l, nomes = nomesDaCasa()) => /pix|ted\b|doc\b|transf/.test(textoLanc(l)) && nomes.some(n => n.every(p => palavraEm(textoLanc(l), p)));
 
 function achadosArrumar() {
   const ls = db.lancamentos;
-  const fatura = temCartaoLancado() ? ls.filter(l => l.categoria !== TRANSF && ehFaturaLanc(l)) : [];
+  const fatura = ls.filter(l => l.categoria !== TRANSF && faturaViraTransf(l));
+  const faturaFica = ls.filter(l => l.categoria !== TRANSF && ehFaturaLanc(l) && !faturaViraTransf(l));
+  const nomesCasa = nomesDaCasa(), casal = nomesCasa.length ? ls.filter(l => l.categoria !== TRANSF && ehEntreCasa(l, nomesCasa)) : [];
   const pix = [];
   ls.filter(l => l.categoria !== TRANSF && ehCreditoPixNoCredito(l)).forEach(rec => {
     const par = pixDaContaDoCredito(rec, ls.filter(x => !pix.some(p => p.par === x)));
@@ -53,7 +84,7 @@ function achadosArrumar() {
   nomes.forEach(n => { const k = norm(n); if (!k) return; if (!porNorm.has(k)) porNorm.set(k, []); porNorm.get(k).push(n); });
   const catsIguais = [...porNorm.values()].filter(g => g.length > 1)
     .map(g => g.map(nome => ({ nome, n: ls.filter(l => l.categoria === nome).length })).sort((a, b) => b.n - a.n));
-  return { fatura, pix, bancos, dups, catsIguais };
+  return { fatura, faturaFica, casal, nomes: nomesCasa, pix, bancos, dups, catsIguais };
 }
 
 function vArrumar() {
@@ -78,6 +109,18 @@ function vArrumar() {
           <div class="pl-linha"><span>Entradas no cartão<small>contando como receita</small></span><b>${fatRec.length} · ${din(soma(fatRec, l => l.valor))}</b></div>
           ${lista(a.fatura)}
           <button class="btn pri" data-a="arrFatura">Corrigir ${a.fatura.length}</button>` : ok('Nada a corrigir.')}
+        ${a.faturaFica.length ? `<p class="muted small" style="margin:10px 0 0">${a.faturaFica.length} pagamento${a.faturaFica.length === 1 ? '' : 's'} de fatura
+          ${a.faturaFica.length === 1 ? 'fica' : 'ficam'} como despesa, porque as compras desse cartão não estão no app
+          (${[...new Set(a.faturaFica.map(bancoDaFatura))].map(b => esc(b || 'sem banco')).join(', ')}). Está certo assim: senão o gasto sumiria.</p>` : ''}
+      </section>
+      <section class="card"><h2>👫 Pix entre vocês</h2>
+        <p class="muted small">Pix ou transferência entre as suas contas e entre você e a outra pessoa da casa é <b>Transferência entre contas</b>:
+          o dinheiro continua com vocês. Na importação isso já é automático; aqui corrige os antigos.</p>
+        ${!a.nomes.length ? `<p class="tri-aviso" style="margin:0">Coloque o nome completo de cada um (como aparece no Pix) em
+            <button class="link" data-a="aba" data-v="dados">Configurações → Pessoas</button>.</p>`
+          : `<p class="muted small" style="margin:0 0 6px">Nomes usados: ${a.nomes.map(n => esc(n.join(' … '))).join(' · ')}
+            <button class="link" data-a="aba" data-v="dados">ajustar</button></p>
+          ${a.casal.length ? `${lista(a.casal)}<button class="btn pri" data-a="arrCasal">Corrigir ${a.casal.length}</button>` : ok('Nada a corrigir.')}`}
       </section>
       <section class="card"><h2>⚡ Pix no Crédito</h2>
         <p class="muted small">Pix pago com o cartão aparece 3 vezes: o Pix saindo da conta, o "Crédito liberado" entrando e a compra no cartão
@@ -152,7 +195,8 @@ function corrigirComConfirmacao(ls, texto, aplicar) {
 }
 const acoesArrumar = {
   arrSemSub: cat => { if (iniciarRevisao({ de: '', ate: '', categoria: cat, subcategoria: '(sem)' })) ui.aba = 'revisao'; },
-  arrFatura: () => corrigirComConfirmacao(achadosArrumar().fatura, 'Pagamentos de fatura → Transferência entre contas (saem de receitas e despesas).', l => { l.categoria = TRANSF; }),
+  arrFatura: () => corrigirComConfirmacao(achadosArrumar().fatura, 'Pagamentos de fatura → Transferência entre contas (saem de receitas e despesas).', l => { l.categoria = TRANSF; delete l.subcategoria; }),
+  arrCasal: () => corrigirComConfirmacao(achadosArrumar().casal, 'Pix entre vocês → Transferência entre contas (saem de receitas e despesas).', l => { l.categoria = TRANSF; delete l.subcategoria; }),
   arrPix: () => corrigirComConfirmacao(achadosArrumar().pix.flatMap(p => [p.rec, p.par].filter(Boolean)), 'Pix no Crédito: o Pix da conta e o "crédito liberado" → Transferência entre contas. Fica só a compra no cartão.', l => { l.categoria = TRANSF; }),
   arrBancos: () => {
     const b = achadosArrumar().bancos;

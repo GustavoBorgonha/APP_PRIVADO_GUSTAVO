@@ -1369,6 +1369,13 @@ async function arrumarDados(navegador, url, erros) {
     L('r1', 'despesa', 10, '2026-09-01', 'Inter Debito', 'debito', 'Rifa', 'Rifas/ Apostas');
     L('r2', 'despesa', 20, '2026-09-02', 'Inter Debito', 'debito', 'Rifa 2', 'Rifas/Apostas');
     L('r3', 'despesa', 30, '2026-09-03', 'Inter Debito', 'debito', 'Rifa 3', 'Rifas/Apostas');
+    // Casal de mentira (nome completo no banco) e um Pix para outra pessoa com o mesmo primeiro nome.
+    db.pessoas = [{ id: 'ps-a', nome: 'Ana', nomeBanco: 'Ana Teste Lima' }, { id: 'ps-b', nome: 'Beto', nomeBanco: 'Roberto da Silva Prado' }];
+    L('e1', 'despesa', 200, '2026-11-02', 'Inter Debito', 'debito', 'Pix: Ana Teste Lima', 'Contas de terceiros', 'Pix enviado: Ana Teste Lima');
+    L('e2', 'receita', 150, '2026-11-03', 'Bradesco', 'debito', 'Pix recebido Roberto S Prado', 'Outros', 'PIX RECEBIDO ROBERTO S PRADO');
+    L('e3', 'despesa', 40, '2026-11-04', 'Inter Debito', 'debito', 'Pix: Ana Maria Souza', 'Outros', 'Pix enviado: Ana Maria Souza');
+    // Fatura de um cartão que não está no app: continua despesa (senão o gasto some).
+    L('g1', 'despesa', 500, '2026-11-06', 'Bradesco', 'debito', 'Pagto fatura Nubank', 'Cartão de crédito', 'PAGTO FATURA CARTAO NUBANK');
     salvar(); render(); });
   await abrirMais(p, 'arrumar');
   await p.waitForSelector('h1:has-text("Arrumar dados")');
@@ -1376,6 +1383,12 @@ async function arrumarDados(navegador, url, erros) {
   await p.click('[data-a=arrFatura]');
   confere(await cat('f1') === 'Transferência entre contas' && await cat('f2') === 'Transferência entre contas' && await cat('c1') === 'Compras',
     'pagamento da fatura (conta e cartão) vira transferência; as compras do cartão continuam');
+  confere(await cat('g1') === 'Cartão de crédito' && (await p.textContent('.arr-grade')).includes('Nubank'), 'fatura de cartão que não está no app continua despesa (e a tela explica)');
+  await p.click('[data-a=arrCasal]');
+  confere(await cat('e1') === 'Transferência entre contas' && await cat('e2') === 'Transferência entre contas' && await cat('e3') === 'Outros',
+    'Pix entre o casal vira transferência (pelo nome completo); outra pessoa com o mesmo primeiro nome não');
+  confere(await p.evaluate(() => Extrato.preparar([{ memo: 'Pix enviado: Ana Teste Lima', nome: '', tipo: 'despesa', valor: 77, data: '2026-11-20', origem: 'z1' }],
+    { lancamentos: db.lancamentos, nomesCasa: nomesDaCasa() })[0].categoria === 'Transferência entre contas'), 'na importação, Pix para o casal já vem como transferência');
   await p.click('[data-a=arrPix]');
   confere(await cat('p1') === 'Transferência entre contas' && await cat('p2') === 'Transferência entre contas' && await cat('p3') === 'Transporte',
     'Pix no Crédito: o Pix da conta e o crédito liberado viram transferência; fica a compra no cartão');

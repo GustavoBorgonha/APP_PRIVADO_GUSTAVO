@@ -40,7 +40,12 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   A janela também tem "Mover lançamentos" (`moverLancs`): leva todos os lançamentos daquela categoria
   (cadastrada ou solta) para outra; os de tipo incompatível com o destino ficam onde estão.
 - Categoria "Transferência entre contas" (`TRANSF`): aparece no extrato, mas fica fora de receitas,
-  despesas e saldo (`contaNoSaldo`). Na importação é sugerida quando o nome do usuário aparece no movimento.
+  despesas e saldo (`contaNoSaldo`). **Pix entre o casal/as próprias contas = sempre transferência**: `nomesDaCasa()` (arrumar.js; primeiro +
+  último nome do login, do campo "Nome completo no banco" de cada pessoa — `p.nomeBanco`, janela da pessoa em Configurações —, do nome da
+  pessoa quando tem sobrenome e do dono das contas da Pluggy) vai em `Extrato.preparar(..., { nomesCasa })` → `entreCasa` no item: TRANSF,
+  e o histórico/ML não troca (importação automática e triagem automática). Arrumar dados → "👫 Pix entre vocês" (`ehEntreCasa`: Pix/TED com o
+  nome) corrige os antigos. **Fatura do cartão**: o pagamento só vira TRANSF quando as compras daquele cartão estão no app (`faturaViraTransf`:
+  `bancoDaFatura` = banco citado no texto ou o da conta; `cartaoNoApp` = cartão lançado ou conectado na Pluggy); senão fica como despesa.
 - `app.js` — toda a lógica e as telas. Navegação minimalista: **Início · Finanças · Planos · Agenda · Mais**.
   Início (`vInicio`) só tem o essencial: saldo do mês (com Despesa/Receita/Ver extrato), **Próximos compromissos**
   (`cartaoCompromissos`: triagem pendente, contas vencidas e dos próximos 7 dias, fatura do cartão, transações novas do

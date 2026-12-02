@@ -94,7 +94,7 @@ async function importarDoBanco(manual, opts = {}) {
     if (cacheBancos.erro) throw new Error(cacheBancos.erro);
     const contas = cacheBancos.contas, lote = uid(), arquivo = opts.de ? `Banco (recomeço desde ${fmtData(opts.de)})` : `Banco (automático) · ${fmtData(hoje())}`;
     const sugerir = opts.sugerir || memoriaHistorico(), usados = new Set(), antigos = opts.antigos || [], usadosAntigos = new Set();
-    const temCartao = contas.some(c => c.tipo === 'CREDIT');
+    const bancosCartao = contas.filter(c => c.tipo === 'CREDIT').map(c => sugestaoConta(c, contas).banco || nomeContaPl(c));
     for (const c of contas) {
       const s = sugestaoConta(c, contas);
       const opc = { banco: s.banco || nomeContaPl(c), meio: c.tipo === 'CREDIT' ? 'credito' : 'debito', titular: s.titular };
@@ -120,13 +120,17 @@ async function importarDoBanco(manual, opts = {}) {
             return;
           }
           const sug = sugerir(i) || ML.sugerir({ ...i, ...opc }) || {};
-          if (sug.categoria) i.categoria = sug.categoria;
-          if (sug.subcategoria) i.subcategoria = sug.subcategoria;
+          if (sug.categoria && !i.entreCasa) i.categoria = sug.categoria;
+          if (sug.subcategoria && !i.entreCasa) i.subcategoria = sug.subcategoria;
           if (sug.desc) i.desc = sug.desc + (i.parcela && !String(sug.desc).includes(`(${i.parcela}/`) ? ` (${i.parcela}/${i.parcelas})` : '');
           i.titular = opc.titular;
-          // Pagamento de fatura com o cartão também conectado: as compras já entram uma a uma pelo cartão, então o pagamento
-          // (saída na conta e "pagamento recebido" no cartão) vira transferência entre contas e não conta duas vezes no saldo.
-          if (temCartao && (ehPagamentoFatura(i) || ehFaturaLanc({ ...i, meio: opc.meio }))) i.categoria = TRANSF;
+          // Pix entre vocês dois (ou entre as suas contas): sempre transferência entre contas.
+          if (i.entreCasa) { i.categoria = TRANSF; delete i.subcategoria; }
+          // Pagamento de fatura de um cartão cujas compras entram no app (conectado ou já lançado): as compras já entram uma a uma,
+          // então o pagamento (saída na conta e "pagamento recebido" no cartão) vira transferência e não conta duas vezes no saldo.
+          // Cartão que NÃO está no app: o pagamento continua sendo a despesa.
+          const x = { ...i, meio: opc.meio, banco: opc.banco };
+          if ((ehPagamentoFatura(i) || ehFaturaLanc(x)) && (opc.meio === 'credito' || cartaoNoApp(bancoDaFatura(x), bancosCartao))) { i.categoria = TRANSF; delete i.subcategoria; }
           // Pix no Crédito: o "crédito liberado" e o Pix que sai da conta se anulam (o gasto é a compra no cartão).
           if (ehCreditoPixNoCredito(i) || (i.tipo === 'despesa' && opc.meio !== 'credito' && /^pix|pix enviado/.test(textoLanc(i)) &&
             pixCred.some(pc => pc.data === i.data && Math.abs(pc.valor - i.valor) < 0.005))) i.categoria = TRANSF;
@@ -229,7 +233,7 @@ async function transacoesDaConta(conta, opc, de, ate) {
   const j = await chamarPonte({ acao: 'pluggy', tipo: 'transacoes', conta: conta.id, de, ate, marcar: ate >= hoje() }, 90000);
   const todas = j.transacoes || [], efetivadas = todas.filter(t => t.status !== 'PENDING');
   const lidos = efetivadas.map((t, i) => itemDaPluggy(t, i, conta));
-  const itens = lidos.length ? Extrato.preparar(lidos, { ...opc, lancamentos: db.lancamentos, meuNome: App.usuario?.nome, categorias: listaCategorias().map(c => c.nome) }) : [];
+  const itens = lidos.length ? Extrato.preparar(lidos, { ...opc, lancamentos: db.lancamentos, meuNome: App.usuario?.nome, nomesCasa: nomesDaCasa(), categorias: listaCategorias().map(c => c.nome) }) : [];
   const porOrigem = new Map(lidos.map(x => [x.origem, x]));
   itens.forEach(i => {
     const x = porOrigem.get(i.origem) || {};

@@ -339,12 +339,14 @@ function modalPessoa(p) {
     <h2>${nova ? 'Nova pessoa' : 'Editar pessoa'}</h2>
     <form class="form" data-f="modal">
       <label class="full">Nome<input name="nome" required value="${esc(p.nome)}" placeholder="Ex.: Gustavo, Sara"></label>
+      <label class="full">Nome completo no banco<input name="nomeBanco" value="${esc(p.nomeBanco || '')}" placeholder="como aparece no Pix (nome e sobrenome)" autocomplete="off">
+        <small class="muted">Pix entre vocês com esse nome vira "Transferência entre contas" sozinho.</small></label>
       <label class="full">E-mail do login (Google)<input name="email" type="email" value="${esc(p.email || '')}" placeholder="para o app saber quem está usando"></label>
       <div class="modal-acoes full">
         ${nova ? '' : `<button type="button" class="btn perigo" data-a="calExcluirPessoa" data-v="${esc(p.id)}" style="margin-right:auto">Excluir</button>`}
         <button type="button" class="btn" data-a="fecharModal">Cancelar</button><button class="btn pri">Salvar</button></div>
     </form>`, d => {
-    const dados = { nome: String(d.nome || '').trim(), email: String(d.email || '').trim().toLowerCase() };
+    const dados = { nome: String(d.nome || '').trim(), nomeBanco: String(d.nomeBanco || '').trim().replace(/\s+/g, ' '), email: String(d.email || '').trim().toLowerCase() };
     if (!dados.nome) { alert('Coloque o nome.'); return false; }
     db.pessoas = db.pessoas || [];
     if (nova) db.pessoas.push({ id: 'ps-' + uid(), ...dados });

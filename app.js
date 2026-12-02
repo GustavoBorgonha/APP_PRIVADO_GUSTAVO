@@ -659,7 +659,7 @@ function planoTriagemAuto() {
   const sugerir = memoriaHistorico();
   return ui.triagem.itens.filter(i => i.estado === 'pendente').map(i => {
     const s = sugerir(i) || ML.sugerir(comContexto(i)) || {}, novo = {};
-    if (s.categoria && !i.catManual && s.categoria !== i.categoria) novo.categoria = s.categoria;
+    if (s.categoria && !i.catManual && !i.entreCasa && s.categoria !== i.categoria) novo.categoria = s.categoria;
     if (!i.subManual && !i.catManual) { const sub = s.subcategoria || subPeloHistorico({ ...i, categoria: novo.categoria || i.categoria }); if (sub && sub !== i.subcategoria) novo.subcategoria = sub; }
     if (s.desc && !i.descManual && s.desc !== i.desc) novo.desc = s.desc;
     const avisos = (i.avisos || []).join(' '), teste = { ...i, ...novo };
@@ -794,7 +794,7 @@ async function importarExtrato() {
     try {
       const lidos = Extrato.lerArquivo(arq.nome, arq.texto, opc);
       meta = lidos.meta || {};
-      itens = Extrato.preparar(lidos, { ...opc, lancamentos: db.lancamentos, meuNome: App.usuario?.nome,
+      itens = Extrato.preparar(lidos, { ...opc, lancamentos: db.lancamentos, meuNome: App.usuario?.nome, nomesCasa: nomesDaCasa(),
         categorias: listaCategorias().map(c => c.nome) });
     } catch (e) { console.error(e); }
     if (!itens.length) return alert('Não encontrei lançamentos neste arquivo. Use o extrato em OFX ou CSV baixado do seu banco.');

@@ -195,20 +195,23 @@
     const aprendido = new Map(lanc.map(l => [semAcento(l.desc), l.categoria]));
     const nome = semAcento(ctx.meuNome).split(/\s+/).filter(p => p.length > 2);
     const meuNome = nome.length >= 2 ? [nome[0], nome[nome.length - 1]] : null;
+    const casa = (ctx.nomesCasa || []).concat(meuNome ? [meuNome] : []);
+    const palavra = (t, p) => new RegExp(`(^|[^a-z0-9])${p.replace(/[^a-z0-9]/g, '.')}($|[^a-z0-9])`).test(t);
 
     const out = itens.map((it, i) => {
       const texto = semAcento(`${it.memo} ${it.nome} ${it.categoriaArquivo || ''}`);
       const antigo = jaImportado.get(it.origem);   // já está nas finanças: mostra como foi lançado
       const desc = antigo ? antigo.desc : descricao(it);
       const regras = it.tipo === 'receita' ? REGRAS_RECEITA : REGRAS_DESPESA;
-      const proprio = meuNome && meuNome.every(p => texto.includes(p));   // seu nome no movimento
+      // Nome de um de vocês (primeiro + último nome) no movimento: Pix entre as suas contas ou entre o casal = transferência.
+      const proprio = casa.some(n => n.every(p => palavra(texto, p)));
       const op = operacao(`${it.memo} ${it.nome}`);
       const categoria = (antigo && antigo.categoria) || (proprio || RE_TRANSF.test(texto) ? TRANSF : '') || conhecidas.get(semAcento(it.categoriaArquivo)) || aprendido.get(semAcento(desc)) || (regras.find(([re]) => re.test(texto)) || [])[1] || (op && op.categoria) || 'Outros';
       const avisos = [];
-      if (proprio) avisos.push('Seu nome aparece no movimento: sugeri "Transferência entre contas", que não entra no saldo.');
+      if (proprio) avisos.push('O nome de um de vocês aparece no movimento: é "Transferência entre contas", que não entra no saldo.');
       if (ctx.meio === 'credito' && it.tipo === 'receita' && /pagamento|pagto/.test(texto)) avisos.push('Pagamento da fatura: normalmente se ignora aqui, porque as compras já estão lançadas uma a uma.');
       else if (/fatura/.test(texto)) avisos.push('Pagamento de fatura: cuidado para não contar as compras do cartão duas vezes.');
-      return { id: 't' + i, origem: it.origem, data: it.data, hora: it.hora || '', valor: it.valor, tipo: it.tipo, bruto: it.bruto, desc, categoria, fixo: false, avisos,
+      return { id: 't' + i, origem: it.origem, data: it.data, hora: it.hora || '', valor: it.valor, tipo: it.tipo, bruto: it.bruto, desc, categoria, fixo: false, avisos, entreCasa: !!proprio,
         operacao: op ? op.nome : '', cidade: it.cidade || '', saldoBanco: typeof it.saldoBanco === 'number' ? it.saldoBanco : null,
         seq: typeof it.seq === 'number' ? it.seq : null, dataCompra: it.dataCompra || '',
         instituicao: it.tipo === 'receita' && ISPB[it.ispbOrigem] ? ISPB[it.ispbOrigem] : '',
