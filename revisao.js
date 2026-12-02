@@ -24,7 +24,7 @@ function iniciarRevisao(d) {
   const de = d.de || '0000-01-01', ate = d.ate || '9999-12-31', categoria = d.categoria, subFiltro = String(d.subcategoria || '').trim();
   if (!categoria) { alert('Escolha a categoria para revisar.'); return false; }
   const ids = db.lancamentos.filter(l => l.categoria === categoria && l.data >= de && l.data <= ate &&
-    (!subFiltro || (subFiltro === '(sem)' ? !l.subcategoria : l.subcategoria === subFiltro)))
+    (!subFiltro || (subFiltro === '(sem)' ? !subsDe(l.categoria).includes(l.subcategoria) : l.subcategoria === subFiltro)))
     .sort((a, b) => b.data.localeCompare(a.data)).map(l => l.id);
   if (!ids.length) { alert(`Não há lançamentos em "${categoria}${subFiltro ? ' › ' + subFiltro : ''}" nesse período.`); return false; }
   const sugerir = memoriaHistorico(l => l.categoria !== categoria);
@@ -38,6 +38,8 @@ function iniciarRevisao(d) {
   return true;
 }
 
+// Subcategoria já escolhida no cartão: a do lançamento (se continua na mesma categoria e é cadastrada) ou a do histórico.
+const subDoCartao = (l, cat) => (cat === l.categoria && subsDe(cat).includes(l.subcategoria) ? l.subcategoria : '') || subPeloHistorico({ ...l, categoria: cat });
 function cartaoRevisao(l) {
   const r = ui.revisao, e = r.edit[l.id] || {}, sug = r.sug[l.id];
   const campo = f => `data-c="rev" data-i="${esc(l.id)}" data-f="${f}"`;
@@ -52,7 +54,7 @@ function cartaoRevisao(l) {
     <div class="tri-campos">
       <label class="larga">Descrição<input ${campo('desc')} value="${esc(e.desc ?? l.desc)}"></label>
       <label class="larga">Categoria${seletorCat(campo('categoria'), 'tipo:' + l.tipo, e.categoria || sug || l.categoria)}</label>
-      <label class="larga">Subcategoria${campoSub(campo('subcategoria'), e.categoria || sug || l.categoria, e.subcategoria ?? ((e.categoria || sug) && (e.categoria || sug) !== l.categoria ? '' : l.subcategoria), 'rev-sub-' + esc(l.id))}</label>
+      <label class="larga">Subcategoria${campoSub(campo('subcategoria'), e.categoria || sug || l.categoria, e.subcategoria ?? subDoCartao(l, e.categoria || sug || l.categoria), 'rev-sub-' + esc(l.id))}</label>
     </div>
     <div class="tri-acoes">
       <span class="muted small" style="margin-right:auto">Hoje: ${iconeCat(l.categoria, l.tipo)} ${esc(nomeCatSub(l))}</span>
@@ -76,7 +78,7 @@ function vRevisao() {
           <label>De<input type="date" name="de" value="${esc(ult.de)}"></label>
           <label>Até<input type="date" name="ate" value="${esc(ult.ate)}"></label>
           <label class="full">Categoria${seletorCat('name="categoria" id="rev-cat"', 'periodo', ult.categoria || 'Outros', 'Escolha a categoria')}</label>
-          <label class="full">Subcategoria <small class="muted">(opcional; "(sem)" = só os sem subcategoria)</small><span id="rev-sub-caixa">${campoSub('name="subcategoria"', ult.categoria || 'Outros', ult.subcategoria || '', 'rev-sub-filtro')}</span></label>
+          <label class="full">Subcategoria <small class="muted">(opcional; "(sem)" = só os sem subcategoria)</small><span id="rev-sub-caixa">${campoSub('name="subcategoria"', ult.categoria || 'Outros', ult.subcategoria || '', 'rev-sub-filtro', { filtro: true })}</span></label>
           <div class="acoes full rev-atalhos">
             <span class="muted small">Período rápido:</span>
             <button type="button" class="btn mini" data-a="revPeriodo" data-v="mes">Este mês</button>
@@ -121,15 +123,16 @@ function aplicarRevisao(id, usarSug = true) {
   const r = ui.revisao, l = lancPorId(id); if (!l) return;
   const e = r.edit[id] || {};
   const categoria = e.categoria || (usarSug && r.sug[id]) || l.categoria, desc = String(e.desc ?? l.desc).trim() || l.desc;
-  const sub = String(e.subcategoria ?? (categoria === l.categoria ? l.subcategoria || '' : '')).trim();
+  const sub = String(e.subcategoria ?? subDoCartao(l, categoria)).trim();
+  if (!subValida(categoria, sub)) { avisoSub(categoria); return false; }
   const mudou = categoria !== l.categoria || desc !== l.desc || sub !== (l.subcategoria || '');
   l.categoria = categoria; l.desc = desc;
-  if (sub) { l.subcategoria = sub; if (!subsDe(categoria).includes(sub)) registrarSub(categoria, sub); } else delete l.subcategoria;
+  if (sub) l.subcategoria = sub; else delete l.subcategoria;
   r.estado[id] = mudou ? 'mudou' : 'ok';
 }
 
 document.addEventListener('change', e => {
-  if (e.target.id === 'rev-cat' && $('#rev-sub-caixa')) $('#rev-sub-caixa').innerHTML = campoSub('name="subcategoria"', e.target.value, '', 'rev-sub-filtro');
+  if (e.target.id === 'rev-cat' && $('#rev-sub-caixa')) $('#rev-sub-caixa').innerHTML = campoSub('name="subcategoria"', e.target.value, '', 'rev-sub-filtro', { filtro: true });
 });
 const acoesRevisao = {
   revConfirmar: v => { aplicarRevisao(v); },
@@ -149,7 +152,9 @@ const acoesRevisao = {
     ui.revisao = null; ui.aba = 'financas';
   },
   revAplicarSug: () => {
-    const r = ui.revisao, ids = r.ids.filter(id => !r.estado[id] && r.sug[id] && !(r.edit[id] && r.edit[id].categoria));
+    // Só os que já têm subcategoria certa na categoria sugerida (pelo histórico); os outros ficam para você escolher.
+    const r = ui.revisao, ids = r.ids.filter(id => !r.estado[id] && r.sug[id] && !(r.edit[id] && r.edit[id].categoria) && subValida(r.sug[id], subDoCartao(lancPorId(id), r.sug[id])));
+    if (!ids.length) return alert('Nenhuma sugestão com subcategoria conhecida. Escolha nos cartões.');
     if (!confirm(`Aplicar a sugestão do histórico em ${ids.length === 1 ? '1 lançamento' : `${ids.length} lançamentos`}?\nOs outros continuam para você revisar.`)) return;
     ids.forEach(id => aplicarRevisao(id));
     reagir('feliz', 'Tudo no lugar! 🗂️');

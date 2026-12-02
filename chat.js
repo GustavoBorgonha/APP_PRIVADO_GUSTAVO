@@ -148,6 +148,7 @@ function salvarProposta(p) {
   if (p.tipo === 'lancamento') {
     const valor = Math.abs(parseValor(d.valor));
     if (!valor || !String(d.desc || '').trim()) return false;
+    if (!subValida(d.categoria || 'Outros', d.subcategoria)) return false;   // sem subcategoria cadastrada: abre a janela para escolher
     db.lancamentos.push({ id: uid(), tipo: d.tipo, desc: String(d.desc).trim(), categoria: d.categoria || 'Outros', ...(d.subcategoria ? { subcategoria: d.subcategoria } : {}), valor, data: d.data || hoje(), fixo: !!d.fixo });
     ui.mes = (d.data || hoje()).slice(0, 7);
     reagir(d.tipo === 'receita' ? 'feliz' : 'triste', d.tipo === 'receita' ? 'Oba! Dinheiro entrando! 💰' : 'Anotado! 📝');

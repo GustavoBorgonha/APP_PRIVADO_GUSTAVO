@@ -45,15 +45,57 @@ function subPeloHistorico(l) {
     if (!x.subcategoria || x.categoria !== l.categoria || x === l) return;
     if ((k && chaveMov(x.desc) === k) || (kb && chaveMov(x.bruto || '') === kb)) conta[x.subcategoria] = (conta[x.subcategoria] || 0) + 1;
   });
-  const top = Object.entries(conta).sort((a, b) => b[1] - a[1])[0];
-  return top ? top[0] : '';
+  const cad = subsDe(l.categoria);
+  const top = Object.entries(conta).filter(([s]) => cad.includes(s)).sort((a, b) => b[1] - a[1])[0];
+  if (top) return top[0];
+  // Sem histórico: o nome da subcategoria aparece no texto (ex.: "Cashback" em "Cred Pontos Cashback").
+  const t = normCat(`${l.desc || ''} ${l.bruto || ''}`);
+  return cad.find(s => normCat(s).length >= 4 && t.includes(normCat(s))) || '';
 }
 
-/* ---------- campo "Subcategoria" (janela do lançamento e revisão) ---------- */
-function campoSub(attrs, categoria, valor, id) {
-  return `<input ${attrs} list="${id}" value="${esc(valor || '')}" placeholder="${subsDe(categoria).length ? 'Escolha ou digite' : 'Opcional'}" autocomplete="off">
-    <datalist id="${id}">${subsDe(categoria).map(s => `<option value="${esc(s)}">`).join('')}</datalist>`;
+/* ---------- seletor "Subcategoria" (todas as telas): só as cadastradas, obrigatório ----------
+   Todo lançamento precisa de subcategoria (menos "Transferência entre contas"). A lista mostra só as cadastradas na categoria;
+   "＋ Cadastrar nova…" pergunta o nome e cadastra (o listener abaixo). opc.filtro: para filtros ("Todas" e "(sem)"), sem obrigação. */
+// (window.TESTE_SEM_SUB: só os testes antigos, de antes da subcategoria, desligam a obrigação.)
+const subObrigatoria = cat => !!cat && cat !== TRANSF && !window.TESTE_SEM_SUB;
+const subValida = (cat, sub) => !subObrigatoria(cat) || subsDe(cat).includes(sub);
+const NOVA_SUB = '__nova__';
+function campoSub(attrs, categoria, valor, _id, opc = {}) {
+  const subs = subsDe(categoria);
+  if (opc.filtro) return `<select ${attrs}><option value="">Todas</option><option value="(sem)" ${valor === '(sem)' ? 'selected' : ''}>(sem subcategoria)</option>
+    ${subs.map(s => `<option value="${esc(s)}" ${s === valor ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>`;
+  if (!subObrigatoria(categoria)) return `<select ${attrs} disabled><option value="">— (não precisa)</option></select>`;
+  return `<select ${attrs} data-subsel data-cat="${esc(categoria)}" required>
+    <option value="">${subs.length ? 'Escolha a subcategoria' : 'Nenhuma cadastrada — cadastre ↓'}</option>
+    ${subs.map(s => `<option value="${esc(s)}" ${s === valor ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+    <option value="${NOVA_SUB}">＋ Cadastrar nova…</option></select>`;
 }
+// Categoria usada sem cadastro ganha cadastro (para poder ter subcategorias). Só por ação do usuário.
+function garantirCadastro(nome) {
+  if (infoCat(nome)) return infoCat(nome);
+  const ts = new Set(db.lancamentos.filter(l => l.categoria === nome).map(l => l.tipo));
+  db.categorias = db.categorias || [];
+  db.categorias.push({ id: 'cat-' + uid(), nome, tipo: ts.size > 1 ? 'ambos' : ts.has('receita') ? 'receita' : 'despesa', emoji: emojiFamilia(nome), img: '' });
+  versaoCats++;
+  return infoCat(nome);
+}
+// "＋ Cadastrar nova…": roda antes dos outros listeners (captura); cancelando, volta ao que estava.
+document.addEventListener('focusin', e => { if (e.target.matches?.('select[data-subsel]')) e.target.dataset.antes = e.target.value; });
+document.addEventListener('change', e => {
+  const s = e.target; if (!s.matches?.('select[data-subsel]')) return;
+  if (s.value !== NOVA_SUB) { s.dataset.antes = s.value; return; }
+  const cat = s.dataset.cat, nome = String(prompt(`Nova subcategoria de "${cat}":`) || '').trim().replace(/\s+/g, ' ');
+  if (!nome || nome === NOVA_SUB) { s.value = s.dataset.antes || ''; e.stopImmediatePropagation(); return; }
+  garantirCadastro(cat);
+  registrarSub(cat, nome);
+  salvar();
+  const final = subsDe(cat).find(x => semAcentoApp(x) === semAcentoApp(nome)) || nome;
+  if (![...s.options].some(o => o.value === final)) s.querySelector(`option[value="${NOVA_SUB}"]`).insertAdjacentHTML('beforebegin', `<option value="${esc(final)}">${esc(final)}</option>`);
+  s.value = final; s.dataset.antes = final;
+}, true);
+const avisoSub = cat => alert(`Escolha a subcategoria de "${cat}".\nSe não tiver a certa, use "＋ Cadastrar nova…" no fim da lista.`);
+// Lançamentos que ainda estão sem subcategoria (para o Arrumar dados e o Início).
+const lancsSemSub = () => db.lancamentos.filter(l => !subValida(l.categoria, l.subcategoria));
 
 /* ---------- sugestão para a tabela (o Gustavo confere antes de salvar; nada é criado sem ele salvar) ----------
    Sempre para uma categoria que JÁ EXISTE (cadastrada ou usada nos lançamentos): cada família tem nomes de categoria principal
@@ -182,16 +224,9 @@ function aplicarOrganizar(linhas, d) {
   const ganham = [...new Set(mudancas.map(m => m.cat))].filter(semCad);
   const somem = mudancas.filter(m => m.cat !== m.x.nome).map(m => `${m.x.nome} → ${m.cat}${m.sub ? ' › ' + m.sub : ''}`);
   if (!confirm(`Organizar categorias?\n\n${somem.length ? `Saem da lista (os lançamentos vão junto):\n${somem.join('\n')}\n\n` : ''}${ganham.length ? `Ganham cadastro (já eram usadas): ${ganham.join(', ')}\n` : ''}${mudancas.filter(m => m.sub).length} subcategoria(s).`)) return false;
-  const tipoUso = nome => { const ts = new Set(db.lancamentos.filter(l => l.categoria === nome).map(l => l.tipo)); return ts.size > 1 ? 'ambos' : 'despesa'; };
   mudancas.forEach(m => {
     // Destino: a categoria que existe; a usada sem cadastro ganha cadastro (ícone da família).
-    let destino = listaCategorias().find(c => c.nome === m.cat);
-    if (!destino) {
-      db.categorias = db.categorias || [];
-      db.categorias.push({ id: 'cat-' + uid(), nome: m.cat, tipo: tipoUso(m.cat), emoji: emojiFamilia(m.cat), img: '' });
-      versaoCats++;
-      destino = listaCategorias().find(c => c.nome === m.cat);
-    }
+    const destino = garantirCadastro(m.cat);
     const mesma = destino.nome === m.x.nome;
     // Lançamentos, agendados e triagem que usam a categoria antiga.
     const ajustar = o => { if (o.categoria !== m.x.nome) return; o.categoria = destino.nome; if (m.sub) o.subcategoria = m.sub; else if (!mesma) delete o.subcategoria; };
@@ -225,8 +260,7 @@ function subsPeloHistorico() {
   db.lancamentos.forEach(l => {
     if (l.subcategoria || !l.categoria) return;
     const subs = subsDe(l.categoria); if (!subs.length) return;
-    let sub = subPeloHistorico(l);
-    if (!sub) { const t = normCat(`${l.desc} ${l.bruto || ''}`); sub = subs.find(s => normCat(s).length >= 4 && t.includes(normCat(s))) || ''; }
+    const sub = subPeloHistorico(l);
     if (sub) out.push({ l, sub });
   });
   return out;

@@ -1413,3 +1413,5 @@ button.chip.ativo { background: var(--ink); color: var(--ink-text); border-color
 .arr-cats-org .acoes { margin-top: 10px; }
 dialog:has(#org-form) { width: min(980px, calc(100vw - 32px)); }
 .pl-linha .nat { width: fit-content; align-self: flex-start; }
+.arr-chip-btn { cursor: pointer; background: none; color: inherit; font: inherit; padding: 6px 12px; }
+.arr-chip-btn:hover { background: var(--soft-2); }

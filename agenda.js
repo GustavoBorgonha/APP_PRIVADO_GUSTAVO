@@ -191,6 +191,7 @@ function modalAgenda(a, pre) {
         <button type="button" class="btn" data-a="fecharModal">Cancelar</button><button class="btn pri">Salvar</button></div>
     </form>`, d => {
     const sub = String(d.subcategoria || '').trim();
+    if (!subValida(d.categoria || 'Outros', sub)) { avisoSub(d.categoria || 'Outros'); return false; }
     const dados = { tipo: d.tipo === 'receita' ? 'receita' : 'despesa', desc: d.desc.trim(), categoria: d.categoria || 'Outros', subcategoria: sub, valor: Math.abs(parseValor(d.valor)),
       inicio: d.inicio, repete: REPETE[d.repete] ? d.repete : 'nao', ate: d.repete === 'nao' ? '' : (d.ate || '') };
     if (!dados.desc || !dados.valor || !dados.inicio) { alert('Preencha descrição, valor e data.'); return false; }

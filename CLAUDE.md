@@ -218,10 +218,15 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   Pluggy); possíveis duplicados (mesma conta/tipo/valor/dia/`chaveMov`; "Não é duplicado" em `apg-dup-ign`); categorias com o mesmo
   nome escrito diferente (juntar). As regras de fatura e Pix no Crédito também rodam na importação automática (`importarDoBanco`).
 - `grupos.js` — **🗂️ Categoria › Subcategoria + classificação (essencial/fútil)**: 3 campos. O lançamento guarda `categoria` e
-  `subcategoria` (opcional, texto livre com sugestões); o cadastro da categoria guarda `subs: [{nome, natureza}]` e a `natureza` dela
-  (`NATUREZA`: essencial/futil; a da sub vale mais que a da categoria). O sistema NÃO cria categorias sozinho: sub nova só é registrada
-  (`registrarSub`) quando o usuário digita e salva. Helpers: `infoCat`, `subsDe`, `naturezaDe(cat, sub)`, `naturezaLanc`, `seloNatureza`,
-  `nomeCatSub(l)` ("Cat › Sub"), `subPeloHistorico(l)` (sub mais usada no mesmo estabelecimento/categoria), `campoSub` (input + datalist).
+  `subcategoria` (**obrigatória**, menos em `TRANSF`: `subObrigatoria`/`subValida`); o cadastro da categoria guarda `subs: [{nome, natureza}]`
+  e a `natureza` dela (`NATUREZA`: essencial/futil; a da sub vale mais que a da categoria). O sistema NÃO cria categorias sozinho.
+  `campoSub(attrs, cat, valor, _, {filtro})` = <select> SÓ com as subs cadastradas + "＋ Cadastrar nova…" (`NOVA_SUB`; listener em captura
+  pergunta o nome, `garantirCadastro` + `registrarSub`); com `filtro`: "Todas"/"(sem)". Salvar sem sub válida é barrado em lançamento,
+  triagem (`triConfirmar`; a automática manda para revisar "Sem subcategoria"), revisão (`aplicarRevisao`), lançamentos futuros e chat
+  (abre a janela). A importação automática do banco não pergunta: o que ficar sem sub aparece em `lancsSemSub` → linha no Início e
+  "Sem subcategoria" no Arrumar dados (revisão por categoria com filtro "(sem)" = sem sub cadastrada). Testes antigos usam
+  `window.TESTE_SEM_SUB` para desligar a obrigação. Helpers: `infoCat`, `subsDe`, `naturezaDe(cat, sub)`, `naturezaLanc`, `seloNatureza`,
+  `nomeCatSub(l)` ("Cat › Sub"), `subPeloHistorico(l)` (sub cadastrada mais usada no mesmo estabelecimento/categoria; senão o nome da sub no texto).
   Subcategoria em todas as telas: lançamento, triagem (`subManual`), triagem automática, revisão (filtro e cartão), lançamentos futuros
   (`a.subcategoria` passa para o lançamento), extrato e busca, chat/IA (o resumo lista as subs), importação da Pluggy, planilha CSV
   (colunas Subcategoria e Classificação). `memoriaHistorico` devolve também a subcategoria; o `ML` continua só na categoria.

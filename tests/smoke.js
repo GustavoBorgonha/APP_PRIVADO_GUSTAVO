@@ -1396,9 +1396,11 @@ async function gruposDeCategorias(navegador, url, erros) {
   console.log('Categoria, subcategoria, essencial/fútil e organizar categorias');
   const ctx = await navegador.newContext();
   await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = null;' }));
+  await ctx.addInitScript(() => { window.TESTE_SEM_SUB = false; });
   const p = await ctx.newPage();
   p.on('pageerror', e => erros.push('subcategorias: ' + e.message));
-  p.on('dialog', d => d.accept());
+  let respPrompt = '';
+  p.on('dialog', d => d.accept(d.type() === 'prompt' ? respPrompt : undefined));
   await p.goto(url);
   await p.evaluate(() => {
     db.categorias.push({ id: 'cat-del', nome: 'Alimentação - Delivery', tipo: 'despesa', emoji: '🍕' }, { id: 'cat-spot', nome: 'Spotify', tipo: 'despesa', emoji: '🎵' });
@@ -1448,8 +1450,15 @@ async function gruposDeCategorias(navegador, url, erros) {
   await p.click('.fin-acoes [data-a=novoLanc]');
   await p.fill('#modal [name=valor]', '50'); await p.fill('#modal [name=desc]', 'iFood');
   await escolher(p, '#lanc-cat', 'Alimentação');
-  confere(await p.evaluate(() => [...document.querySelectorAll('#lanc-sub-dl option')].map(o => o.value).join()) === 'Delivery,Mercado', 'escolher a categoria mostra as subcategorias dela');
-  await p.fill('#modal [name=subcategoria]', 'Delivery');
+  const opcoes = () => p.evaluate(() => [...document.querySelectorAll('#modal select[name=subcategoria] option')].map(o => o.value).filter(v => v && v !== '__nova__').join());
+  confere(await opcoes() === 'Delivery,Mercado', 'escolher a categoria mostra só as subcategorias cadastradas dela (lista, não texto)');
+  await p.click('#modal button.pri');
+  confere(await p.isVisible('#modal[open]') && !(await p.evaluate(() => db.lancamentos.some(l => l.desc === 'iFood'))), 'sem subcategoria não salva (obrigatória)');
+  respPrompt = 'Padaria';
+  await p.selectOption('#modal select[name=subcategoria]', '__nova__');
+  confere(await opcoes() === 'Delivery,Mercado,Padaria' && await p.inputValue('#modal select[name=subcategoria]') === 'Padaria' && (await p.evaluate(() => subsDe('Alimentação').join())) === 'Delivery,Mercado,Padaria',
+    '"＋ Cadastrar nova…" cadastra a subcategoria e já escolhe');
+  await p.selectOption('#modal select[name=subcategoria]', 'Delivery');
   await p.click('#modal button.pri');
   await p.waitForFunction(() => db.lancamentos.some(l => l.desc === 'iFood' && l.categoria === 'Alimentação' && l.subcategoria === 'Delivery'));
   confere(await p.isVisible('.mov >> text=Alimentação › Delivery'), 'o extrato mostra Categoria › Subcategoria');
@@ -1459,6 +1468,16 @@ async function gruposDeCategorias(navegador, url, erros) {
   await p.click('[data-a=limparBusca]');
   confere(await p.evaluate(() => iniciarRevisao({ de: '', ate: '', categoria: 'Alimentação', subcategoria: 'Delivery' }) !== false && ui.revisao.ids.length === 2),
     'a revisão filtra por categoria e subcategoria');
+  // Sem subcategoria: aparece no Início e no Arrumar dados; a revisão obriga a escolher.
+  await p.evaluate(() => { ui.revisao = null; db.lancamentos.push({ id: 'g7', tipo: 'despesa', desc: 'Pão de queijo', categoria: 'Alimentação', valor: 12, data: hoje() }); salvar(); ui.aba = 'inicio'; render(); });
+  confere(await p.isVisible('.comp:has-text("sem subcategoria")'), 'o Início avisa dos lançamentos sem subcategoria');
+  await p.click('.comp:has-text("sem subcategoria")');
+  await p.click('[data-a=arrSemSub][data-v="Alimentação"]');
+  await p.click('[data-a=revConfirmar][data-v=g7]');
+  confere(await p.evaluate(() => !db.lancamentos.find(l => l.id === 'g7').subcategoria && !ui.revisao.estado.g7), 'a revisão não confirma sem subcategoria');
+  await p.selectOption('.rev select[data-f=subcategoria]', 'Padaria');
+  await p.click('[data-a=revConfirmar][data-v=g7]');
+  confere(await p.evaluate(() => db.lancamentos.find(l => l.id === 'g7').subcategoria === 'Padaria' && !lancsSemSub().some(l => l.id === 'g7')), 'escolhendo a subcategoria, confirma e some da lista de pendentes');
   confere(await p.evaluate(() => { db.lancamentos.push({ id: 'g9', tipo: 'despesa', desc: 'iFood', bruto: 'IFOOD *PEDIDO', categoria: 'Alimentação', subcategoria: 'Delivery', valor: 30, data: hoje() });
     const m = memoriaHistorico()({ tipo: 'despesa', bruto: 'IFOOD *PEDIDO', desc: 'x' }); return m.categoria === 'Alimentação' && m.subcategoria === 'Delivery'; }),
     'o histórico sugere categoria e subcategoria (mesmo texto do banco)');
@@ -1469,6 +1488,9 @@ async function gruposDeCategorias(navegador, url, erros) {
   await new Promise(ok => servidor.listen(0, '127.0.0.1', ok));
   const url = `http://127.0.0.1:${servidor.address().port}/`;
   const navegador = await chromium.launch();
+  // Os testes de antes da subcategoria não escolhem uma: desliga a obrigação (o teste das subcategorias liga de volta).
+  const novoCtx = navegador.newContext.bind(navegador);
+  navegador.newContext = async (...a) => { const c = await novoCtx(...a); await c.addInitScript(() => { window.TESTE_SEM_SUB = true; }); return c; };
   const erros = [];
   let codigo = 0;
   try {

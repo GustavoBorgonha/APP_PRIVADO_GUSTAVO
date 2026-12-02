@@ -114,6 +114,8 @@ function vArrumar() {
 function cartaoArrumarCats() {
   const sug = mudancasSugeridas(), semUso = catsSemUso(), subs = subsPeloHistorico();
   const semCad = linhasOrganizar().filter(x => !x.c);
+  const porCat = {}; lancsSemSub().forEach(l => { porCat[l.categoria] = (porCat[l.categoria] || 0) + 1; });
+  const semSub = Object.entries(porCat).sort((a, b) => b[1] - a[1]), nSemSub = soma(semSub, x => x[1]);
   const linha = ({ x, s }) => `<div class="pl-linha pl-sub"><span>${esc(x.nome)} → <b>${esc(s.categoria)}${s.sub ? ' › ' + esc(s.sub) : ''}</b>
     ${seloNatureza(s.natureza)}${x.c ? '' : ' <small class="muted">sem cadastro</small>'}</span><b>${x.n}</b></div>`;
   return `<section class="card arr-largo arr-cats-org"><h2>🗂️ Categorias e subcategorias</h2>
@@ -134,6 +136,12 @@ function cartaoArrumarCats() {
       <details><summary class="muted small">Ver</summary>${subs.slice(0, 60).map(({ l, sub }) => `<div class="pl-linha pl-sub"><span>${esc(l.desc)}
         <small>${fmtData(l.data)} · ${esc(l.categoria)} › <b>${esc(sub)}</b></small></span><b>${din(l.valor)}</b></div>`).join('')}</details>
       <button class="btn pri" data-a="arrSubs">Preencher ${subs.length}</button>` : ''}
+    <h3 class="arr-h3">Sem subcategoria</h3>
+    ${nSemSub ? `<p class="muted small">Todo lançamento precisa de subcategoria (menos transferências). Faltam <b>${nSemSub}</b>. Toque na categoria para
+      escolher um a um (já vem a do histórico quando dá); se faltar uma, use "＋ Cadastrar nova…" na lista.</p>
+      <div class="arr-chips">${semSub.map(([c, n]) => `<button class="arr-chip arr-chip-btn" data-a="arrSemSub" data-v="${esc(c)}">${iconeCat(c, 'despesa')} ${esc(c)}
+        <b>${n}</b>${subsDe(c).length ? '' : ' <small class="muted">nenhuma cadastrada</small>'}</button>`).join('')}</div>`
+      : '<p class="arr-ok">✓ Todos os lançamentos têm subcategoria.</p>'}
   </section>`;
 }
 
@@ -143,6 +151,7 @@ function corrigirComConfirmacao(ls, texto, aplicar) {
   reagir('feliz', 'Arrumadinho! 🧹');
 }
 const acoesArrumar = {
+  arrSemSub: cat => { if (iniciarRevisao({ de: '', ate: '', categoria: cat, subcategoria: '(sem)' })) ui.aba = 'revisao'; },
   arrFatura: () => corrigirComConfirmacao(achadosArrumar().fatura, 'Pagamentos de fatura → Transferência entre contas (saem de receitas e despesas).', l => { l.categoria = TRANSF; }),
   arrPix: () => corrigirComConfirmacao(achadosArrumar().pix.flatMap(p => [p.rec, p.par].filter(Boolean)), 'Pix no Crédito: o Pix da conta e o "crédito liberado" → Transferência entre contas. Fica só a compra no cartão.', l => { l.categoria = TRANSF; }),
   arrBancos: () => {

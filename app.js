@@ -397,6 +397,8 @@ function cartaoCompromissos() {
   (typeof minhasPendencias === 'function' ? minhasPendencias() : []).forEach(o => itens.push(linha('📅', esc(o.t.titulo), quandoTarefa(o.t, o.data), 'aba', 'calendario')));
   ocorrencias(somaDias(hoje(), 7)).filter(o => o.estado === 'pendente' && o.data >= hoje()).forEach(o =>
     itens.push(linha(o.a.tipo === 'receita' ? '💰' : '🗓️', `${esc(o.a.desc)} · ${din(o.a.valor)}`, rotuloVencimento(o.data), 'aba', 'agenda')));
+  const semSub = lancsSemSub().length;
+  if (semSub) itens.push(linha('🗂️', `${semSub} lançamento${semSub === 1 ? '' : 's'} sem subcategoria`, 'Toque para escolher (Arrumar dados)', 'aba', 'arrumar'));
   db.planos.forEach(p => { const r = metaDoMes(p); if (r && r.falta > 0.009) itens.push(linha('🎯', `Guardar ${din(r.falta)} para ${esc(p.nome)}`, `meta deste mês: ${din(r.alvo)} · já guardou ${din(r.esteMes)}`, 'abrirPlano', p.id)); });
   const naLista = (db.compras || []).filter(p => p.naLista).length, sugCompras = sugestoesCompras().length;
   if (naLista || sugCompras) itens.push(linha('🛒', naLista ? `Lista de compras · ${naLista} ${naLista === 1 ? 'item' : 'itens'}` : 'Lista de compras',
@@ -666,6 +668,7 @@ function planoTriagemAuto() {
     else if (/fatura/i.test(avisos)) { acao = 'revisar'; motivo = 'Pagamento de fatura'; }
     else if (i.forcar || parecido(teste)) { acao = 'revisar'; motivo = 'Valor já lançado'; }
     else if (!String(teste.desc || '').trim() || !Math.abs(parseValor(teste.valor)) || !/^\d{4}-\d{2}-\d{2}$/.test(teste.data || '')) { acao = 'revisar'; motivo = 'Faltam dados'; }
+    else if (!subValida(teste.categoria || 'Outros', teste.subcategoria ?? subPeloHistorico(teste))) { acao = 'revisar'; motivo = 'Sem subcategoria'; }
     return { i, novo, acao, motivo };
   });
 }
@@ -1357,8 +1360,8 @@ function modalLanc(l, tipoInicial, pre) {
     </form>`, d => {
     const sub = String(d.subcategoria || '').trim().replace(/\s+/g, ' ');
     const dados = { tipo: d.tipo, desc: d.desc.trim(), categoria: d.categoria.trim() || 'Outros', subcategoria: sub, valor: parseValor(d.valor), data: d.data, fixo: !!d.fixo };
+    if (!subValida(dados.categoria, sub)) { avisoSub(dados.categoria); return false; }
     if (!sub) delete dados.subcategoria;
-    if (sub && !subsDe(dados.categoria).includes(sub)) registrarSub(dados.categoria, sub);   // subcategoria nova digitada aqui
     if (novo) db.lancamentos.push({ id: uid(), ...dados }); else { Object.assign(l, dados); if (!sub) delete l.subcategoria; }
     ui.mes = dados.data.slice(0, 7);
     if (novo && dados.tipo === 'receita') reagir('feliz', 'Oba! Dinheiro entrando! 💰', 'Uhuul, receita nova! 🎉', 'Rico! 🤑🐼');
@@ -1526,6 +1529,7 @@ const acoes = {
     if (!desc) return alert('Preencha a descrição antes de confirmar.');
     if (!valor) return alert('O valor precisa ser maior que zero.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(i.data || '')) return alert('Preencha a data antes de confirmar.');
+    if (!subValida(i.categoria || 'Outros', i.subcategoria ?? subPeloHistorico(i))) return avisoSub(i.categoria || 'Outros');
     // Validação: se este valor já está lançado (mesma data, valor e tipo), só entra com confirmação explícita.
     const igual = parecido(i);
     if (igual && !confirm(`Atenção: este valor parece já estar lançado.\n\nJá existe: ${descreveLanc(igual)}\n\nLançar mesmo assim? (vai ficar em dobro se for o mesmo movimento)`)) return;
