@@ -52,7 +52,7 @@ function cartaoRevisao(l) {
   return `<div class="card tri rev">
     <div class="tri-topo">
       <span class="mov-ic ${l.tipo}">${iconeCat(e.categoria || sug || l.categoria, l.tipo)}</span>
-      <div class="tri-orig"><small>${fmtData(l.data)}${l.hora ? ' · ' + l.hora : ''}${rotuloOrigem(l) ? ' · ' + esc(rotuloOrigem(l)) : ''}</small>
+      <div class="tri-orig"><small>${fmtData(l.data)}${l.hora ? ' · ' + esc(l.hora) : ''}${rotuloOrigem(l) ? ' · ' + esc(rotuloOrigem(l)) : ''}</small>
         <span>${esc(l.bruto || l.desc)}</span>${linhaDetalhes(l)}</div>
       <strong class="tri-valor ${l.tipo === 'receita' ? 'pos' : ''}">${l.tipo === 'receita' ? '+' : '−'} ${din(l.valor)}</strong>
     </div>
@@ -292,7 +292,7 @@ function vContas() {
   const [ano, mes] = ui.mes.split('-');
   const linha = ({ l, saldo, confere }) => `<div class="mov" data-a="editarLanc" data-v="${l.id}" role="button" tabindex="0" title="Editar">
       <span class="mov-ic ${l.tipo}">${iconeCat(l.categoria, l.tipo)}</span>
-      <span class="mov-txt"><strong>${esc(l.desc)}</strong><small>${esc(l.categoria)}${l.hora ? ' · ' + l.hora : ''}</small>${linhaDetalhes(l)}</span>
+      <span class="mov-txt"><strong>${esc(l.desc)}</strong><small>${esc(l.categoria)}${l.hora ? ' · ' + esc(l.hora) : ''}</small>${linhaDetalhes(l)}</span>
       <span class="cc-dir"><span class="mov-val ${ehTransf(l) ? 'transf' : l.tipo === 'receita' ? 'pos' : ''}">${l.tipo === 'receita' ? '+' : '−'} ${din(l.valor)}</span>
         <small class="cc-saldo ${saldo < 0 ? 'neg' : ''}">saldo ${din(saldo)}${confere === true ? ' <span title="Igual ao saldo informado pelo banco">✓</span>' : ''}</small>
         ${confere === false ? `<small class="cc-difere" title="O banco informou outro saldo: pode faltar algum lançamento antes deste">⚠️ banco: ${din(l.saldoBanco)}</small>` : ''}</span>

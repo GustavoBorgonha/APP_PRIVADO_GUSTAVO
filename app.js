@@ -539,7 +539,7 @@ function cartaoTriagem(i) {
   return `<div class="card tri">
     <div class="tri-topo">
       <span class="mov-ic ${i.tipo}">${iconeCat(i.categoria, i.tipo)}</span>
-      <div class="tri-orig"><small>${i.contaRot ? esc(i.contaRot) + ' · ' : 'No extrato · '}${fmtData(i.data)}${i.hora ? ' · ' + i.hora : ''}</small><span>${esc(i.bruto)}</span>${linhaDetalhes(i)}</div>
+      <div class="tri-orig"><small>${i.contaRot ? esc(i.contaRot) + ' · ' : 'No extrato · '}${fmtData(i.data)}${i.hora ? ' · ' + esc(i.hora) : ''}</small><span>${esc(i.bruto)}</span>${linhaDetalhes(i)}</div>
       <strong class="tri-valor ${i.tipo === 'receita' ? 'pos' : ''}">${i.tipo === 'receita' ? '+' : '−'} ${din(i.valor)}</strong>
     </div>
     ${i.forcar ? '<p class="tri-aviso forte">⚠️ Este movimento já foi importado antes. Confirmar vai lançar de novo.</p>' : ''}
@@ -1346,7 +1346,7 @@ function modalLanc(l, tipoInicial, pre) {
   l = l || { tipo: tipoInicial === 'receita' ? 'receita' : 'despesa', desc: '', categoria: '', valor: '', data: ui.aba === 'financas' && ui.mes !== mesAtual() ? ui.mes + '-01' : hoje(), fixo: false, ...(pre || {}) };
   abrirModal(`
     <h2>${novo ? 'Novo lançamento' : 'Editar lançamento'}${marcaIA(pre)}</h2>
-    ${!novo && l.bruto ? `<div class="lanc-orig"><small class="muted">No extrato${l.hora ? ' · ' + l.hora : ''}${rotuloOrigem(l) ? ' · ' + esc(rotuloOrigem(l)) : ''}</small><span>${esc(l.bruto)}</span>${linhaDetalhes(l)}</div>` : ''}
+    ${!novo && l.bruto ? `<div class="lanc-orig"><small class="muted">No extrato${l.hora ? ' · ' + esc(l.hora) : ''}${rotuloOrigem(l) ? ' · ' + esc(rotuloOrigem(l)) : ''}</small><span>${esc(l.bruto)}</span>${linhaDetalhes(l)}</div>` : ''}
     <form class="form" data-f="modal">
       ${aviseIA(pre)}
       <label>Tipo<select name="tipo" id="lanc-tipo">
@@ -1466,7 +1466,9 @@ function modalColarPlano() {
 }
 
 /* ---------- CSV ---------- */
-function csvCampo(v) { v = String(v ?? ''); return /[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }
+// Texto que começa com = + - @ (e não é um número) vira fórmula ao abrir no Excel/Sheets: ganha um ' na frente.
+function semFormula(v) { v = String(v ?? ''); return /^[=+\-@\t\r]/.test(v) && !/^-?\d[\d.,]*$/.test(v) ? "'" + v : v; }
+function csvCampo(v) { v = semFormula(v); return /[;"\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }
 function exportarCSV() {
   const linhas = [['Data', 'Tipo', 'Descrição', 'Categoria', 'Subcategoria', 'Classificação', 'Valor', 'Fixo', 'Banco', 'Meio', 'Titular']];
   db.lancamentos.slice().sort((a, b) => a.data.localeCompare(b.data)).forEach(l =>
@@ -1642,9 +1644,10 @@ ${usados.length === 1 ? 'O lançamento que usa' : `Os ${usados.length} lançamen
     db.planos = db.planos.filter(p => p.id !== v); ui.plano = null;
     reagir('triste', 'Ah não, o plano… 😢');
   },
-  apagarItem: (v, el) => { const p = plano(el.dataset.p); p.itens = p.itens.filter(i => i.id !== v); },
-  apagarAporte: (v, el) => { const p = plano(el.dataset.p); p.aportes = p.aportes.filter(i => i.id !== v); },
-  apagarTarefa: (v, el) => { const p = plano(el.dataset.p); p.tarefas = p.tarefas.filter(i => i.id !== v); },
+  // Apagar sempre pergunta antes (também protege contra clique enganado, ex.: o app aberto dentro de outro site).
+  apagarItem: (v, el) => { const p = plano(el.dataset.p); if (!confirm('Excluir este custo do plano?')) return false; p.itens = p.itens.filter(i => i.id !== v); },
+  apagarAporte: (v, el) => { const p = plano(el.dataset.p); if (!confirm('Excluir este valor guardado?')) return false; p.aportes = p.aportes.filter(i => i.id !== v); },
+  apagarTarefa: (v, el) => { const p = plano(el.dataset.p); if (!confirm('Excluir esta tarefa do plano?')) return false; p.tarefas = p.tarefas.filter(i => i.id !== v); },
   exportarJSON: () => baixar(`backup-meu-controle-${hoje()}.json`, JSON.stringify(db, null, 2), 'application/json'),
   importarJSON: async () => {
     const txt = await escolherArquivo('.json,application/json'); if (!txt) return;
@@ -1667,9 +1670,12 @@ ${usados.length === 1 ? 'O lançamento que usa' : `Os ${usados.length} lançamen
   entrar: () => { App.msgLogin = ''; return Promise.resolve(App.entrar?.()); },
   // Ao sair da conta, a triagem salva neste aparelho é apagada (para a próxima pessoa não ver o extrato).
   // Sair da conta: a triagem continua na nuvem; só some deste aparelho (e da cópia local, se houver).
+  // Também apaga a conversa do chat, a cópia dos bancos (Pluggy) e a lista de cidades guardadas neste aparelho.
   sair: () => {
     ui.triagem = null; ui.naTriagem = false; triagemGuardada = '';
-    try { localStorage.removeItem(CHAVE_TRIAGEM); } catch (e) { /* sem armazenamento */ }
+    ['apg-chat', 'apg-pluggy-cache', 'apg-pluggy-auto', 'apg-cidades', 'apg-avisos-env']
+      .concat([CHAVE_TRIAGEM]).forEach(k => { try { localStorage.removeItem(k); } catch (e) { /* sem armazenamento */ } });
+    if (typeof Chat !== 'undefined') Chat.msgs = [];
     return Promise.resolve(App.sair?.());
   },
 };

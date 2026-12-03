@@ -1,2 +1,11 @@
 node_modules/
 .DS_Store
+# Dados pessoais e senhas nunca vão para o GitHub (extratos, backups, planilhas exportadas, chaves).
+*.ofx
+*.OFX
+*.csv
+*.CSV
+backup-meu-controle-*.json
+financas-*.csv
+.env
+.env.*

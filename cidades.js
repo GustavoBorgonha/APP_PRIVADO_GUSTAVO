@@ -217,7 +217,7 @@ function marcadoresCidades(l) {
     let mk = Cid.marcas.get(c.m);
     if (!mk) {
       mk = L.circleMarker([c.lat, c.lng], { ...estilo, className: 'cid-pino' }).addTo(Cid.mapa);
-      mk.bindTooltip(c.m, { direction: 'top', offset: [0, -6] });
+      mk.bindTooltip(esc(c.m), { direction: 'top', offset: [0, -6] });
       mk.bindPopup('', { maxWidth: 260 });
       Cid.marcas.set(c.m, mk);
     } else { mk.setStyle(estilo); mk.setRadius(estilo.radius); }

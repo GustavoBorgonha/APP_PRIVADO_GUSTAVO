@@ -325,7 +325,7 @@ function textoCotacao(c) {
 }
 function csvCotacoes(cs) {
   const comps = [...new Set(cs.flatMap(c => c.componentes || []))], campos = [...new Set(cs.flatMap(c => c.campos || []))];
-  const q = v => { const s = v === null || v === undefined ? '' : String(v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const q = csvCampo;   // app.js: aspas quando precisa e sem fórmulas
   const num = v => typeof v === 'number' ? v.toFixed(2).replace('.', ',') : '';
   const linhas = [['Cotação', 'Fornecedor', 'Status', 'Total (R$)', ...comps.map(k => k + ' (R$)'), ...campos, 'Nota', 'Contato', 'Observações'].map(q).join(';')];
   cs.forEach(c => ordemForn(c).forEach(f => linhas.push([c.nome, f.nome, nomeStatus(f.status), num(totalForn(c, f)),

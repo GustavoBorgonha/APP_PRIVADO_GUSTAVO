@@ -27,6 +27,8 @@
 
 // Chave pública do Firebase do app (a mesma do firebase-config.js; não é senha).
 const FIREBASE_API_KEY = 'AIzaSyCxPbRVCEDeH0dod1imsw5QLFJfKVw7Nis';
+// ID do projeto do Firebase (o "projectId" do firebase-config.js; não é senha).
+const FIREBASE_PROJETO = 'projetogustavoapp-88b20';
 // Quem pode ler e gravar (em minúsculas).
 const EMAILS_PERMITIDOS = ['seu-email@gmail.com'];
 // Código (token) do robô do Telegram, que o @BotFather manda ao criar o robô. É senha: não mostre a ninguém.
@@ -56,7 +58,7 @@ function doPost(e) {
     const login = conferirLogin(pedido.token);
     if (!login.ok) return resposta({ ok: false, erro: 'nao-autorizado', motivo: login.motivo });
     if (pedido.acao === 'tarefas') return resposta(receberTarefas(pedido));
-    if (pedido.acao === 'telegram') return resposta(estadoTelegram());
+    if (pedido.acao === 'telegram') return resposta(estadoTelegram(pedido));
     if (pedido.acao === 'teste') return resposta(testeAviso(pedido.pessoa || {}));
     if (pedido.acao === 'ia') return resposta(perguntarIA(pedido));
     if (pedido.acao === 'pluggy') return resposta(pluggy(pedido));
@@ -81,16 +83,24 @@ function resposta(obj) {
 // Confere o login com o Firebase e se o e-mail está na lista. Guarda o resultado por 5 minutos.
 // Devolve { ok, motivo } — o motivo aparece no aviso do app quando algo dá errado.
 function conferirLogin(token) {
-  if (!token) return { ok: false, motivo: 'O app não mandou o login.' };
+  if (!token || typeof token !== 'string' || token.length > 4000) return { ok: false, motivo: 'O app não mandou o login.' };
   const cache = CacheService.getScriptCache();
   const chave = 'login_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token));
   if (cache.get(chave)) return { ok: true };
+  // Antes de perguntar ao Firebase (o que gasta a cota diária de acessos externos do Google), olha o próprio login:
+  // pedido de quem não é do app (lixo, login vencido, outro projeto, outro e-mail) é recusado aqui, de graça.
+  const previa = previaLogin(token);
+  if (previa) return { ok: false, motivo: previa };
+  // Limite de logins recusados pelo Firebase por hora: se alguém ficar tentando, a ponte para de perguntar.
+  const falhas = Number(cache.get('loginFalhas') || 0);
+  if (falhas >= 60) return { ok: false, motivo: 'Muitas tentativas de login recusadas na última hora. Tente de novo mais tarde.' };
   const r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + FIREBASE_API_KEY, {
     method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken: token }), muteHttpExceptions: true,
   });
   if (r.getResponseCode() !== 200) {
     let detalhe = '';
     try { detalhe = JSON.parse(r.getContentText()).error.message; } catch (e) { detalhe = r.getContentText().slice(0, 120); }
+    cache.put('loginFalhas', String(falhas + 1), 3600);
     return { ok: false, motivo: 'O Firebase não confirmou o login (' + r.getResponseCode() + ' ' + detalhe + ').' };
   }
   const u = (JSON.parse(r.getContentText()).users || [])[0];
@@ -99,8 +109,31 @@ function conferirLogin(token) {
   const email = String(u.email || '').toLowerCase();
   const permitidos = EMAILS_PERMITIDOS.map(function (x) { return String(x).toLowerCase().trim(); });
   if (permitidos.indexOf(email) < 0) return { ok: false, motivo: 'O e-mail ' + email + ' não está em EMAILS_PERMITIDOS no Apps Script.' };
-  cache.put(chave, email, 300);
+  // Guarda por até 5 minutos, mas nunca além do vencimento do próprio login.
+  const resta = Math.floor(Number((dadosDoLogin(token) || {}).exp || 0) - Date.now() / 1000);
+  if (resta > 30) cache.put(chave, email, Math.min(300, resta - 10));
   return { ok: true };
+}
+
+// Lê o conteúdo do login (sem conferir a assinatura: isso quem faz é o Firebase) e devolve o motivo para recusar, ou ''.
+function previaLogin(token) {
+  const d = dadosDoLogin(token);
+  if (!d) return 'O login enviado não é um login do Firebase.';
+  if (d.aud !== FIREBASE_PROJETO || d.iss !== 'https://securetoken.google.com/' + FIREBASE_PROJETO) return 'O login é de outro projeto do Firebase (confira FIREBASE_PROJETO).';
+  if (!(Number(d.exp) > Date.now() / 1000)) return 'O login venceu. Feche e abra o app de novo.';
+  const permitidos = EMAILS_PERMITIDOS.map(function (x) { return String(x).toLowerCase().trim(); });
+  if (permitidos.indexOf(String(d.email || '').toLowerCase()) < 0) return 'O e-mail ' + String(d.email || '').slice(0, 80) + ' não está em EMAILS_PERMITIDOS no Apps Script.';
+  if (d.email_verified !== true) return 'O e-mail da conta não está verificado.';
+  return '';
+}
+function dadosDoLogin(token) {
+  const partes = String(token).split('.');
+  if (partes.length !== 3) return null;
+  try {
+    const b = partes[1].replace(/-/g, '+').replace(/_/g, '/');
+    const d = JSON.parse(Utilities.newBlob(Utilities.base64Decode(b + '==='.slice((b.length + 3) % 4))).getDataAsString());
+    return d && typeof d === 'object' ? d : null;
+  } catch (e) { return null; }
 }
 
 // Devolve todas as cidades como texto, do jeito que aparecem na planilha.
@@ -162,11 +195,36 @@ function telegram(metodo, dados) {
   return j;
 }
 
-// Lê quem tocou em "Iniciar" no robô e guarda o chat de cada pessoa.
+// Segurança do robô: qualquer pessoa no Telegram pode mandar "/start alguma-coisa" para ele. Por isso o chat só
+// é ligado com um código de uso único que a ponte entrega ao app (só para quem fez login) e que vale 3 dias.
+// O app põe o código no link "Conectar"; um "/start" sem código válido é ignorado.
+const VALIDADE_CODIGO_TG = 3 * 24 * 3600 * 1000;
+function codigosTg() {
+  const cods = JSON.parse(PropertiesService.getScriptProperties().getProperty('tgCodigos') || '{}');
+  Object.keys(cods).forEach(function (c) { if (!cods[c] || cods[c].ate < Date.now()) delete cods[c]; });
+  return cods;
+}
+// Um código para cada alvo (id da pessoa ou "_grupo"); reaproveita o que ainda vale por mais de 1 dia.
+function codigosPara(alvos) {
+  const cods = codigosTg(), saida = {};
+  alvos.forEach(function (alvo) {
+    let c = Object.keys(cods).filter(function (k) { return cods[k].alvo === alvo && cods[k].ate - Date.now() > 864e5; })[0];
+    if (!c) {
+      c = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 40);
+      cods[c] = { alvo: alvo, ate: Date.now() + VALIDADE_CODIGO_TG };
+    }
+    saida[alvo] = c;
+  });
+  PropertiesService.getScriptProperties().setProperty('tgCodigos', JSON.stringify(cods));
+  return saida;
+}
+
+// Lê quem tocou em "Iniciar" no robô (com um código válido) e guarda o chat de cada pessoa.
 function lerTelegram() {
   if (!temToken()) return {};
   const props = PropertiesService.getScriptProperties();
   const chats = JSON.parse(props.getProperty('tgChats') || '{}');
+  const cods = codigosTg(), cache = CacheService.getScriptCache();
   const offset = Number(props.getProperty('tgOffset') || 0);
   const j = telegram('getUpdates', { offset: offset, timeout: 0, allowed_updates: ['message'] });
   if (!j.ok) throw new Error('Telegram: ' + (j.description || 'erro'));
@@ -176,23 +234,35 @@ function lerTelegram() {
     const m = u.message; if (!m || !m.chat) return;
     if (m.migrate_to_chat_id && chats._grupo === m.chat.id) chats._grupo = m.migrate_to_chat_id;   // grupo virou supergrupo
     if (!m.text) return;
-    const id = (m.text.match(/^\/start(?:@\S+)?\s+(\S+)/) || [])[1];
-    if (id === 'grupo') {
+    if (!/^\/start/.test(m.text)) return;
+    const cod = (m.text.match(/^\/start(?:@\S+)?\s+([a-f0-9]{40})\s*$/) || [])[1];
+    const pend = cod && cods[cod];
+    const grupo = /group/.test(String(m.chat.type || ''));
+    if (!pend || (pend.alvo === '_grupo') !== grupo) {
+      // Responde no máximo 1 vez a cada 6 horas por chat (para ninguém gastar a cota mandando mensagens).
+      const k = 'tgNao_' + m.chat.id;
+      if (!cache.get(k)) {
+        cache.put(k, '1', 21600);
+        telegram('sendMessage', { chat_id: m.chat.id, text: 'Este link não vale (vencido, já usado ou de outra pessoa). Gere um novo no app: Configurações → Pessoas e Telegram → Conectar.' });
+      }
+      return;
+    }
+    delete cods[cod];
+    if (pend.alvo === '_grupo') {
       chats._grupo = m.chat.id;
       telegram('sendMessage', { chat_id: m.chat.id, text: '🐼 Oi, casal! A partir de agora os avisos do calendário do Meu Controle chegam neste grupo. Voltem ao app e toquem em 🔄 Atualizar.' });
-    } else if (id) {
-      chats[id] = m.chat.id;
+    } else {
+      chats[pend.alvo] = m.chat.id;
       telegram('sendMessage', { chat_id: m.chat.id, text: '🐼 Pronto! Os avisos do calendário do Meu Controle vão chegar aqui. Pode voltar para o app e tocar em 🔄 Atualizar.' });
-    } else if (/^\/start/.test(m.text)) {
-      telegram('sendMessage', { chat_id: m.chat.id, text: 'Para ligar os avisos, abra o app → Configurações → Pessoas e Telegram → Conectar.' });
     }
   });
   props.setProperty('tgChats', JSON.stringify(chats));
+  props.setProperty('tgCodigos', JSON.stringify(cods));
   if (ultimo >= offset) props.setProperty('tgOffset', String(ultimo + 1));
   return chats;
 }
 
-function estadoTelegram() {
+function estadoTelegram(pedido) {
   if (!temToken()) return { ok: true, semToken: true, ligados: [] };
   try {
     const props = PropertiesService.getScriptProperties();
@@ -203,7 +273,15 @@ function estadoTelegram() {
       bot = me.result.username; props.setProperty('tgBot', bot);
     }
     const chats = lerTelegram();
-    return { ok: true, bot: bot, ligados: Object.keys(chats).filter(function (k) { return k !== '_grupo'; }), grupo: !!chats._grupo };
+    // O app manda os ids das pessoas cadastradas: chats de quem não é pessoa do app são esquecidos.
+    const ids = (Array.isArray(pedido && pedido.pessoas) ? pedido.pessoas : []).map(String).filter(function (x) { return /^[\w-]{1,64}$/.test(x); }).slice(0, 20);
+    if (ids.length) {
+      let mudou = false;
+      Object.keys(chats).forEach(function (k) { if (k !== '_grupo' && ids.indexOf(k) < 0) { delete chats[k]; mudou = true; } });
+      if (mudou) PropertiesService.getScriptProperties().setProperty('tgChats', JSON.stringify(chats));
+    }
+    return { ok: true, bot: bot, ligados: Object.keys(chats).filter(function (k) { return k !== '_grupo'; }), grupo: !!chats._grupo,
+      codigos: codigosPara(ids.concat(['_grupo'])) };
   } catch (e) {
     return { ok: true, ligados: [], erroTelegram: String((e && e.message) || e) };
   }
@@ -226,6 +304,13 @@ function receberTarefas(pedido) {
 }
 
 const html = function (s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+
+// Para onde vão o aviso do banco e o resumo da semana: o grupo do casal ou o chat de cada pessoa cadastrada no app.
+function destinosCasa(chats) {
+  if (chats._grupo) return [chats._grupo];
+  const ids = (((lerGrande('tarefas') || {}).pessoas) || []).map(function (p) { return String(p.id); });
+  return ids.map(function (k) { return chats[k]; }).filter(Boolean);
+}
 
 // Avisa cada pessoa das tarefas que ela ainda não viu e que ainda não foram avisadas.
 // Tarefa alterada (dia/hora/texto) conta como nova.
@@ -322,8 +407,13 @@ function avisosDeHora() {
 }
 
 const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
-function dataBr(iso) { const p = iso.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
-function horariosDe(t) { return [{ hora: t.hora || '', horaFim: t.horaFim || '' }].concat(t.mais || []).filter(function (h) { return h.hora; }); }
+function dataBr(iso) { const p = html(iso).split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
+// Horários só no formato 00:00 (eles vão dentro do HTML das mensagens do Telegram).
+function horaOk(h) { return /^\d{1,2}:\d{2}$/.test(String(h || '')) ? String(h) : ''; }
+function horariosDe(t) {
+  return [{ hora: t.hora, horaFim: t.horaFim }].concat(Array.isArray(t.mais) ? t.mais : [])
+    .map(function (h) { return { hora: horaOk(h && h.hora), horaFim: horaOk(h && h.horaFim) }; }).filter(function (h) { return h.hora; });
+}
 function horarioTxt(t) {
   const hs = horariosDe(t); if (!hs.length) return '';
   return hs.map(function (h) { return h.horaFim ? (hs.length > 1 ? h.hora + '–' + h.horaFim : 'das ' + h.hora + ' às ' + h.horaFim) : (hs.length > 1 ? h.hora : 'às ' + h.hora); }).join(' e ');
@@ -641,6 +731,11 @@ function pluggyDiario(forcar) {
   if (!temPluggy()) return 'Pluggy não configurada.';
   const props = PropertiesService.getScriptProperties();
   const agora = new Date(), hojeTxt = Utilities.formatDate(agora, FUSO, 'yyyy-MM-dd');
+  const pend = JSON.parse(props.getProperty('pluggyMsgPend') || 'null');
+  if (pend) {
+    if (pend.dia !== hojeTxt || !temToken()) props.deleteProperty('pluggyMsgPend');
+    else if (destinosCasa(JSON.parse(props.getProperty('tgChats') || '{}')).filter(function (ch) { return mandar(ch, pend.texto).enviado; }).length) props.deleteProperty('pluggyMsgPend');
+  }
   if (!forcar && (Number(Utilities.formatDate(agora, FUSO, 'H')) !== HORA_BANCO || props.getProperty('pluggyDiaEm') === hojeTxt)) return '';
   props.setProperty('pluggyDiaEm', hojeTxt);
   const visto = JSON.parse(props.getProperty('pluggyVisto') || '{}'), avisados = JSON.parse(props.getProperty('pluggyAvisados') || '{}');
@@ -687,9 +782,10 @@ function pluggyDiario(forcar) {
   if (total) partes.push('🏦 <b>' + total + (total === 1 ? ' transação nova' : ' transações novas') + ' no banco</b> :\n' + linhas.join('\n') + '\nEntram sozinhas no app quando alguém abrir (Finanças).');
   Array.prototype.push.apply(partes, alertas);
   if (!partes.length || !temToken()) return partes.join('\n\n') || 'Nada novo.';
-  const chats = JSON.parse(props.getProperty('tgChats') || '{}');
-  const destinos = chats._grupo ? [chats._grupo] : Object.keys(chats).filter(function (k) { return k !== '_grupo'; }).map(function (k) { return chats[k]; });
-  destinos.forEach(function (ch) { mandar(ch, partes.join('\n\n')); });
+  const destinos = destinosCasa(JSON.parse(props.getProperty('tgChats') || '{}'));
+  const enviou = destinos.filter(function (ch) { return mandar(ch, partes.join('\n\n')).enviado; }).length;
+  // Não conseguiu mandar (ex.: cota do dia esgotada): guarda a mensagem para tentar de novo até o fim do dia.
+  if (destinos.length && !enviou) props.setProperty('pluggyMsgPend', JSON.stringify({ dia: hojeTxt, texto: partes.join('\n\n') }));
   return partes.join('\n\n');
 }
 // Para testar no editor: manda agora o aviso do banco (mesmo fora das 9h).
@@ -722,9 +818,10 @@ function resumoDaSemana(forcar) {
   if ((s.maiores || []).length) t += '\n🔝 Maiores:\n' + s.maiores.map(function (x) { return '• ' + html(x.desc) + ' ' + brl(x.valor); }).join('\n');
   if (typeof s.previsto === 'number') t += '\n📈 Previsão do fim do mês: <b>' + brl(s.previsto) + '</b>';
   if ((s.planos || []).length) t += '\n🎯 Falta guardar este mês: ' + s.planos.map(function (p) { return html(p.nome) + ' ' + brl(p.falta); }).join(' · ');
-  const chats = JSON.parse(props.getProperty('tgChats') || '{}');
-  const destinos = chats._grupo ? [chats._grupo] : Object.keys(chats).filter(function (k) { return k !== '_grupo'; }).map(function (k) { return chats[k]; });
-  destinos.forEach(function (ch) { mandar(ch, t); });
+  const destinos = destinosCasa(JSON.parse(props.getProperty('tgChats') || '{}'));
+  const enviou = destinos.filter(function (ch) { return mandar(ch, t).enviado; }).length;
+  // Não conseguiu mandar (ex.: cota do dia esgotada): libera para tentar de novo no próximo giro do relógio (ainda às 19h).
+  if (destinos.length && !enviou) props.deleteProperty('semanaEm');
   return t;
 }
 // Para testar no editor: manda o resumo agora (mesmo fora de domingo).

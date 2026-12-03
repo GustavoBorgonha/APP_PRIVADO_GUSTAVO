@@ -10,3 +10,6 @@ wrangler.jsonc
 .gitignore
 firestore.rules
 apps-script
+*.ofx
+*.csv
+.env

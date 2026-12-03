@@ -123,9 +123,12 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   nome, email do login). `eu()` = pessoa pelo e-mail do login (ou `apg-eu` sem login).
   Quem cria já conta como visto; "👀 Vi" (`calVi`) para os avisos. Aviso no Início (`avisoTarefas`).
   Avisos pelo **Telegram** (robô próprio do @BotFather; token só no Apps Script, `TELEGRAM_TOKEN`). Cada pessoa conecta
-  pelo link `t.me/<robô>?start=<pessoaId>` (botões Conectar/Copiar link); a ponte lê `/start` com `getUpdates` e guarda
-  o chat nas Propriedades do script (`tgChats`). Grupo do casal (recomendado): link `t.me/<robô>?startgroup=grupo` →
-  `tgChats._grupo`; com grupo, cada tarefa e o resumo das 8h vão uma vez só para o grupo ("Para: Gustavo e Sara"). `estadoTg`/`carregarTg` (acao `telegram`) mostram quem está conectado.
+  pelo link `t.me/<robô>?start=<código>` (botões Conectar/Copiar link; `linkTg`). **O código é de uso único (40 hex, vale 3 dias),
+  entregue pela ponte só com login** (`estadoTelegram` → `codigosPara`, propriedade `tgCodigos`; o app manda os ids das pessoas e a
+  ponte esquece chats de quem não é pessoa): `/start` sem código válido é ignorado (resposta no máx. 1x/6h por chat) — antes,
+  qualquer um no Telegram podia mandar `/start grupo` e roubar os avisos. A ponte lê `/start` com `getUpdates` e guarda
+  o chat nas Propriedades do script (`tgChats`). Grupo do casal (recomendado): link `t.me/<robô>?startgroup=<código>` (só vale em
+  grupo) → `tgChats._grupo`; aviso do banco e resumo da semana vão só ao grupo ou às pessoas cadastradas (`destinosCasa`); com grupo, cada tarefa e o resumo das 8h vão uma vez só para o grupo ("Para: Gustavo e Sara"). `estadoTg`/`carregarTg` (acao `telegram`) mostram quem está conectado.
   `avisarTarefas()` (chamado em `salvar()`) manda as tarefas abertas + pessoas para a ponte (`acao: 'tarefas'`; só quando
   muda, assinatura em `apg-avisos-env`). A ponte avisa na hora quem não viu e, com o relógio `instalarAvisos`/`avisosDeHora`,
   manda um resumo às 8h; não grava no Firebase. Tarefa editada (texto/dia/hora) zera os vistos e conta como nova.
@@ -272,6 +275,13 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
 - `nuvem.js` — login e sincronização. `App.sincronizar(db)` envia só o que mudou; os
   `onSnapshot` chamam `App.receber()`.
 - `firebase-config.js` — configuração pública do Firebase (não é segredo).
+- **Segurança** (auditoria dez/2026, Cloudflare security-audit-skill + /security-review): `_headers` tem CSP (`script-src` só 'self' +
+  gstatic/apis.google/unpkg, `frame-ancestors 'none'`) e `X-Frame-Options: DENY` — o teste aplica a mesma CSP e falha se algo
+  for bloqueado; ao adicionar script de outro endereço, inclua-o na CSP. Nada de `onclick=`/script embutido. Texto de fora (banco,
+  planilha, IA) sempre por `esc()`, inclusive em `bindTooltip`/`hora`. Planilha .csv passa por `semFormula`. "Sair" (`App.sair`)
+  apaga o cache do Firebase (`terminate` + `clearIndexedDbPersistence`, recarrega) e `apg-chat`/`apg-pluggy-*`/`apg-cidades`.
+  A ponte (`conferirLogin`) olha o login antes de gastar UrlFetch (`previaLogin`: projeto `FIREBASE_PROJETO`, validade, e-mail) e
+  para após 60 recusas/hora. Apagar custo/aporte/tarefa do plano pede confirmação.
 - `sw.js`, `manifest.webmanifest`, `icons/` — instalação como app e uso offline.
   Ao mudar a lista de arquivos do app, atualize `ARQUIVOS` e a versão do `CACHE` em `sw.js`.
 - `tests/smoke.js` — teste no navegador (Playwright) dos modos local e nuvem (Firebase simulado).

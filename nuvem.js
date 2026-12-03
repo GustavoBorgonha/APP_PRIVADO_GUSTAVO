@@ -32,7 +32,17 @@ async function iniciar() {
   App.entrar = () => A.signInWithPopup(auth, new A.GoogleAuthProvider()).catch(e => {
     if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') App.mostrarLogin('Erro ao entrar: ' + e.message);
   });
-  App.sair = () => A.signOut(auth);
+  // Sair: além de desconectar, apaga deste aparelho a cópia dos dados da nuvem (cache do Firebase), para a
+  // próxima pessoa que usar este navegador não ver nada. Se ainda houver algo sem enviar (sem internet), pergunta antes.
+  App.sair = async () => {
+    const enviou = await Promise.race([F.waitForPendingWrites ? F.waitForPendingWrites(fs).then(() => true, () => true) : Promise.resolve(true),
+      new Promise(r => setTimeout(() => r(false), 4000))]);
+    if (!enviou && !confirm('Ainda há alterações que não chegaram à nuvem (sem internet?). Se sair agora, elas se perdem. Sair mesmo assim?')) return;
+    escutas.forEach(u => u()); escutas = [];
+    await A.signOut(auth);
+    try { if (F.terminate) await F.terminate(fs); if (F.clearIndexedDbPersistence) await F.clearIndexedDbPersistence(fs); } catch (e) { console.error(e); }
+    location.reload();   // começa do zero, com o Firebase limpo
+  };
 
   // Envia só o que mudou desde a última sincronização.
   // As categorias vão num lote separado: se as regras ainda não aceitarem, os lançamentos não são afetados.

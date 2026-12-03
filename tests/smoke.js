@@ -8,12 +8,15 @@ const { chromium } = require('playwright');
 const RAIZ = path.join(__dirname, '..');
 const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2','.webmanifest': 'application/manifest+json' };
 
+// A mesma política de segurança (CSP) que o site manda pelo _headers: todo o teste roda com ela.
+const CSP = (fs.readFileSync(path.join(RAIZ, '_headers'), 'utf8').match(/Content-Security-Policy:\s*(.+)/) || [])[1];
+if (!CSP || !/frame-ancestors 'none'/.test(CSP)) throw new Error('_headers precisa ter Content-Security-Policy com frame-ancestors');
 const servidor = http.createServer((req, res) => {
   let arq = path.normalize(decodeURIComponent(req.url.split('?')[0]));
   if (arq.endsWith(path.sep) || arq === '/') arq = '/index.html';
   const caminho = path.join(RAIZ, arq);
   if (!caminho.startsWith(RAIZ) || !fs.existsSync(caminho)) { res.writeHead(404); return res.end(); }
-  res.writeHead(200, { 'content-type': TIPOS[path.extname(caminho)] || 'application/octet-stream' });
+  res.writeHead(200, { 'content-type': TIPOS[path.extname(caminho)] || 'application/octet-stream', 'content-security-policy': CSP });
   fs.createReadStream(caminho).pipe(res);
 });
 
@@ -78,8 +81,11 @@ async function modoLocal(navegador, url, erros) {
   const p = await ctx.newPage();
   p.on('pageerror', e => erros.push('local: ' + e.message));
   p.on('dialog', d => d.accept());
+  await p.addInitScript(() => document.addEventListener('securitypolicyviolation', e => (window.__csp = window.__csp || []).push(e.violatedDirective + ' ' + e.blockedURI)));
   await p.goto(url);
   confere(await p.isVisible('.nav'), 'abre direto, sem login');
+  confere(await p.evaluate(() => semFormula('=HYPERLINK("x")') === `'=HYPERLINK("x")` && semFormula('@SOMA(1)')[0] === "'" && semFormula('-120,50') === '-120,50' && semFormula('Mercado') === 'Mercado'),
+    'planilha .csv: texto que vira fórmula ganha um \' na frente; números negativos continuam números');
 
   // Janelas: no computador, clicar fora não fecha; o X fecha.
   await p.click('.ini-rapidas [data-v=despesa]');
@@ -187,6 +193,7 @@ async function modoLocal(navegador, url, erros) {
   confere(await p.evaluate(() => db.agendados.some(a => a.desc === 'Sinal do hotel' && a.valor === 250)),
     'colar plano cria o lançamento futuro');
 
+  confere(await p.evaluate(() => !(window.__csp || []).length), 'o app inteiro roda com a política de segurança (CSP) do site: ' + await p.evaluate(() => (window.__csp || []).join(', ') || 'sem bloqueios'));
   await ctx.close();
 }
 
@@ -459,7 +466,7 @@ async function cidadesPlanilha(navegador, url, erros) {
     ['Blumenau', 'Blumenau (Médio Vale do Itajaí)', 'Vale do Itajaí', 'Sim', '', '', '-26,9155', '-49,0709'],
     ['Rio do Sul', 'Rio do Sul (Alto Vale do Itajaí)', 'Vale do Itajaí', 'Sim', '', 'minha cidade', '-27,2156', '-49,6430'],
     ['Lages', 'Campos de Lages (Serra Catarinense)', 'Serrana', 'Não', '', '', '-27,8150', '-50,3259'],
-    ['Chapecó', 'Chapecó (Oeste)', 'Oeste Catarinense', 'Não', '', '', '-27,1004', '-52,6152'],
+    ['Chapecó<img src=x onerror="window.__xss=1">', 'Chapecó (Oeste)', 'Oeste Catarinense', 'Não', '', '', '-27,1004', '-52,6152'],
   ];
   let fora = false, pedidos = [];
   const ctx = await navegador.newContext();
@@ -487,6 +494,7 @@ async function cidadesPlanilha(navegador, url, erros) {
   p.on('pageerror', e => erros.push('cidades: ' + e.message));
   p.on('dialog', d => d.accept());
   await p.addInitScript(() => { window.__email = 'ok@gmail.com'; });
+  await p.addInitScript(() => document.addEventListener('securitypolicyviolation', e => (window.__csp = window.__csp || []).push(e.violatedDirective + ' ' + e.blockedURI)));
   await p.goto(url);
   await p.click('text=Entrar com Google');
   await p.waitForSelector('text=Olá, Maria');
@@ -504,7 +512,12 @@ async function cidadesPlanilha(navegador, url, erros) {
     await p.waitForSelector('.cid-pop');
     confere(await p.isVisible('.cid-pop >> text=Marcar como visitada'), 'tocar numa cidade do mapa abre o balão com o botão de marcar');
     await p.keyboard.press('Escape');
+    for (const pino of await p.locator('path.cid-pino').all()) await pino.hover({ force: true });
+    await p.waitForTimeout(200);
+    confere(await p.evaluate(() => window.__xss === undefined) && (await p.locator('.leaflet-tooltip').allTextContents()).some(t => t.includes('<img')),
+      'nome da cidade com código aparece como texto no balão do mapa (não roda)');
   }
+  confere(await p.evaluate(() => !(window.__csp || []).length), 'login, Firebase e mapa funcionam com a política de segurança (CSP) do site: ' + await p.evaluate(() => (window.__csp || []).join(', ') || 'sem bloqueios'));
 
   await p.locator('.cid-linha', { hasText: 'Lages' }).locator('.cid-check').click();
   await p.waitForFunction(() => document.querySelector('.cid-faixa.ok') && !document.querySelector('.cid-linha small')?.textContent.includes('aguardando'));
@@ -711,9 +724,12 @@ async function modoNuvem(navegador, url, erros) {
   confere(true, 'lançamento apagado some da nuvem');
 
   await abrirMais(p, 'dados');
+  await p.evaluate(() => { localStorage.setItem('apg-chat', '[{"de":"eu","txt":"segredo"}]'); localStorage.setItem('apg-pluggy-cache', '{}'); });
   await p.click('text=Sair');
   await p.waitForSelector('text=Entrar com Google');
   confere(true, 'sair volta para a tela de entrada');
+  confere(await p.evaluate(() => !localStorage.getItem('apg-chat') && !localStorage.getItem('apg-pluggy-cache')),
+    'sair apaga deste aparelho a conversa do chat e a cópia dos bancos');
   await ctx.close();
 }
 
@@ -729,7 +745,8 @@ async function calendarioTarefas(navegador, url, erros) {
     contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: FIREBASE_FALSO[r.request().url().split('/').pop()] }));
   await ctx.route(PONTE, r => {
     const pedido = JSON.parse(r.request().postData()); pedidos.push(pedido);
-    const corpo = pedido.acao === 'teste' ? { ok: true, enviado: true } : pedido.acao === 'telegram' ? { ok: true, bot: 'MeuControleBot', ligados, grupo } : pedido.acao === 'tarefas' ? { ok: true, enviados: 1, falhas: [] } : { ok: true, cidades: [] };
+    const corpo = pedido.acao === 'teste' ? { ok: true, enviado: true } : pedido.acao === 'telegram' ? { ok: true, bot: 'MeuControleBot', ligados, grupo,
+      codigos: Object.fromEntries((pedido.pessoas || []).concat('_grupo').map((id, i) => [id, String(i + 1).padStart(40, 'a')])) } : pedido.acao === 'tarefas' ? { ok: true, enviados: 1, falhas: [] } : { ok: true, cidades: [] };
     r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(corpo) });
   });
   const p = await ctx.newPage();
@@ -758,11 +775,15 @@ async function calendarioTarefas(navegador, url, erros) {
     'pessoa guarda o e-mail do login');
   await p.waitForSelector('.cal-pessoa a[href*="t.me/MeuControleBot?start="]');
   confere(await p.locator('.cal-pessoa a[href*="t.me/MeuControleBot?start="]').count() === 2, 'cada pessoa tem o link para conectar o Telegram');
+  const hrefs = await p.locator('.cal-pessoa a[href*="t.me/MeuControleBot?start="]').evaluateAll(as => as.map(a => a.getAttribute('href')));
+  confere(hrefs.every(h => /start=[a-f0-9]{40}$/.test(h)) && !hrefs.some(h => Object.values(ids).some(id => h.includes(id))),
+    'o link do Telegram leva um código de uso único da ponte, não o id da pessoa');
+  confere(pedidos.some(x => x.acao === 'telegram' && (x.pessoas || []).length === 2), 'o app manda à ponte quem são as pessoas cadastradas');
   ligados = Object.values(ids);
   await p.click('[data-a=calTg]');
   await p.waitForSelector('.cal-pessoa >> text=Telegram conectado');
   confere(await p.locator('[data-a=calTeste]').count() === 2, 'depois de tocar em Iniciar no robô, aparece como conectado');
-  confere(await p.locator('.cal-grupo a[href="https://t.me/MeuControleBot?startgroup=grupo"]').count() === 1, 'oferece colocar o robô num grupo do casal');
+  confere(await p.locator('.cal-grupo a[href^="https://t.me/MeuControleBot?startgroup="]').count() === 1, 'oferece colocar o robô num grupo do casal');
   grupo = true;
   await p.click('[data-a=calTg]');
   await p.waitForSelector('.cal-grupo >> text=todos os avisos vão para o grupo');

@@ -2,7 +2,11 @@
 /sw.js
   Cache-Control: no-cache
 
+# Segurança: o app não pode ser aberto dentro de outro site (frame-ancestors / X-Frame-Options) e só roda
+# scripts dele mesmo e dos endereços fixos (Firebase, login do Google, Leaflet) — sem script embutido no texto.
 /*
+  Content-Security-Policy: script-src 'self' https://www.gstatic.com https://apis.google.com https://unpkg.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   X-Robots-Tag: noindex
