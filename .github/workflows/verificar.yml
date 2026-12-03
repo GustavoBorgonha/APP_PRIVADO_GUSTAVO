@@ -13,9 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
@@ -31,10 +31,14 @@ jobs:
           node --check sw.js
           node --check firebase-config.js
           node --input-type=module --check < nuvem.js
+          for f in *.js tests/*.js; do node --check "$f"; done
+
+      - name: Testar a ponte do Google (Telegram e login, simulados)
+        run: node tests/ponte.js
 
       - name: Instalar navegador de teste
         run: |
-          npm install --no-save playwright@1.63.0 leaflet@1.9.4
+          npm install --no-save --ignore-scripts playwright@1.63.0 leaflet@1.9.4
           npx playwright install --with-deps chromium
 
       - name: Testar o app no navegador

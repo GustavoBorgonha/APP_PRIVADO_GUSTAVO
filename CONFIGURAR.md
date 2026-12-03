@@ -77,8 +77,7 @@ Telegram que é só seu (gratuito e oficial).
    (ex.: *meucontrole_gustavo_bot*). No fim ele manda um **token** (algo como `123456789:AAH…`).
    Esse token é senha: não mande para ninguém.
 2. **Atualizar a ponte:** abra o projeto do Apps Script, apague o código e cole o de
-   [`apps-script/Codigo.gs`](apps-script/Codigo.gs). Preencha `EMAILS_PERMITIDOS` com os e-mails de vocês
-   dois e cole o token em `TELEGRAM_TOKEN` (entre as aspas). Salve.
+   [`apps-script/Codigo.gs`](apps-script/Codigo.gs). Cole o token em `TELEGRAM_TOKEN` (entre as aspas). Salve.
 3. **Publicar a versão nova** (o endereço continua o mesmo): **Implantar → Gerenciar implantações →
    lápis (editar) → Versão: Nova versão → Implantar**.
 4. **Ligar o relógio dos avisos:** no editor, escolha a função **instalarAvisos** e clique em **Executar**.
@@ -102,7 +101,7 @@ confere e salva. A chave fica só no Apps Script (o site não vê).
    **Create API key** (Criar chave de API). Copie a chave (começa com `AIza…`). É senha: não mande para ninguém.
    Não ative cobrança (billing) nesse projeto: assim ele fica só no limite grátis e, se passar, a IA só recusa.
 2. **Atualizar a ponte:** cole o código novo de [`apps-script/Codigo.gs`](apps-script/Codigo.gs) no Apps Script,
-   preencha de novo `EMAILS_PERMITIDOS` e `TELEGRAM_TOKEN` e cole a chave em `GEMINI_KEY` (entre as aspas). Salve.
+   preencha de novo `TELEGRAM_TOKEN` e cole a chave em `GEMINI_KEY` (entre as aspas). Salve.
 3. **Testar no editor (opcional):** escolha a função **testarIA** e clique em **Executar**. No registro
    deve aparecer `"ok":true` com um lançamento de R$ 45,90.
 4. **Publicar a versão nova:** **Implantar → Gerenciar implantações → lápis → Versão: Nova versão → Implantar**.
@@ -132,7 +131,7 @@ Uso pessoal (grátis): conector **MeuPluggy**.
    mas não dá para criar novas.
 3. No dashboard, copie o **Client ID** e o **Client Secret** da aplicação. O Secret é senha: não mande para ninguém.
 4. No Apps Script, cole o código novo de [`apps-script/Codigo.gs`](apps-script/Codigo.gs), preencha de novo
-   `EMAILS_PERMITIDOS`, `TELEGRAM_TOKEN` e `GEMINI_KEY` e preencha `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET` e
+   `TELEGRAM_TOKEN` e `GEMINI_KEY` e preencha `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET` e
    `PLUGGY_ITENS` (o Item ID entre aspas, dentro dos colchetes). Salve.
 5. **Testar no editor (opcional):** escolha **testarPluggy** → **Executar**. No registro aparecem as suas contas.
 6. **Publicar:** **Implantar → Gerenciar implantações → lápis → Versão: Nova versão → Implantar**.
@@ -147,3 +146,10 @@ Extras que vêm junto:
   Usa o mesmo relógio dos avisos do calendário (`instalarAvisos`). Para testar na hora: função **testarAvisoBanco** → Executar.
 - **Finanças → 💳 Parcelas que vêm por aí**, **Planos → 🔗 Ligar a uma caixinha ou investimento** e, em **Lançamentos futuros**,
   **🔁 Parece que se repete todo mês** (sugestões para agendar).
+
+## Lista de quem pode usar o app (uma só)
+
+Quem pode entrar no app **e** usar a ponte do Google (IA, bancos, Telegram, cidades) é a lista do Firebase:
+console do Firebase → **Firestore Database** → coleção `acesso` → documento `permitidos` → campo `emails`.
+Para incluir ou tirar alguém, mude só ali. A ponte confere o login lendo esse documento com o login da pessoa,
+por isso as regras (`firestore.rules`) deixam quem está na lista ler o documento `acesso/permitidos`.

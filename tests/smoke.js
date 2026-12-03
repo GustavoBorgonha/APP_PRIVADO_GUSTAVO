@@ -86,6 +86,23 @@ async function modoLocal(navegador, url, erros) {
   confere(await p.isVisible('.nav'), 'abre direto, sem login');
   confere(await p.evaluate(() => semFormula('=HYPERLINK("x")') === `'=HYPERLINK("x")` && semFormula('@SOMA(1)')[0] === "'" && semFormula('-120,50') === '-120,50' && semFormula('Mercado') === 'Mercado'),
     'planilha .csv: texto que vira fórmula ganha um \' na frente; números negativos continuam números');
+  // Faxina dos dados que chegam de fora (backup, nuvem, aparelho).
+  const faxina = await p.evaluate(() => {
+    const d = limparDb(JSON.parse(`{"lancamentos":[
+      {"id":"ok1","tipo":"despesa","data":"2026-01-02","hora":"<img src=x onerror=alert(1)>","valor":"12,5x","desc":"<b>x</b>","__proto__":{"poluido":1}},
+      {"id":"x\\" onmouseover=alert(1) \\"","tipo":"despesa","data":"2026-01-02","valor":1},
+      {"id":"ok2","tipo":"receita","data":"2026-13-99\\"><img>","valor":5,"lancId":"<b>"}],
+      "planos":[{"id":"p1","nome":"Viagem","itens":[{"id":"i1","previsto":"abc"}],"roteiro":[{"id":"r1","data":"<svg>","hora":"9:00"}],"diasRoteiro":{"2026-01-01":"Dia 1","<img>":"x"}}],
+      "tarefas":[{"id":"t1","titulo":"Remédio","data":"2026-01-01","hora":"08:00","para":["ps-1","<b>"],"vistos":{"ps-1":"2026-01-01T10:00:00.000Z","\\"><img>":"x"}}]}`));
+    return { n: d.lancamentos.length, hora: d.lancamentos[0].hora, valor: d.lancamentos[0].valor, desc: d.lancamentos[0].desc, poluido: ({}).poluido,
+      data2: d.lancamentos[1].data, lancId: 'lancId' in d.lancamentos[1], previsto: d.planos[0].itens[0].previsto, rotData: d.planos[0].roteiro[0].data,
+      rotHora: d.planos[0].roteiro[0].hora, dias: Object.keys(d.planos[0].diasRoteiro), para: d.tarefas[0].para, vistos: Object.keys(d.tarefas[0].vistos),
+      outras: d.categorias.length + d.compras.length };
+  });
+  confere(faxina.n === 2 && faxina.hora === '' && faxina.valor === 0 && faxina.desc === '<b>x</b>' && faxina.poluido === undefined && faxina.data2 === '' &&
+    !faxina.lancId && faxina.previsto === 0 && faxina.rotData === '' && faxina.rotHora === '9:00' && faxina.dias.join() === '2026-01-01' &&
+    faxina.para.join() === 'ps-1' && faxina.vistos.join() === 'ps-1' && faxina.outras === 0,
+    'backup/nuvem: registro com id estranho sai; data, hora e valores fora do formato ficam vazios; nada de __proto__ (' + JSON.stringify(faxina) + ')');
 
   // Janelas: no computador, clicar fora não fecha; o X fecha.
   await p.click('.ini-rapidas [data-v=despesa]');
@@ -398,7 +415,7 @@ async function triagemEntreAparelhos(navegador, url, erros) {
   const aparelho = async (init) => {
     const ctx = await navegador.newContext();
     await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = { apiKey: "teste" };' }));
-    await ctx.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({
+    await ctx.route('**/vendor/firebase/**', r => r.fulfill({
       contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: FIREBASE_FALSO[r.request().url().split('/').pop()] }));
     const p = await ctx.newPage();
     p.on('pageerror', e => erros.push('aparelhos: ' + e.message));
@@ -472,7 +489,7 @@ async function cidadesPlanilha(navegador, url, erros) {
   const ctx = await navegador.newContext();
   await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = { apiKey: "teste" };' }));
   await ctx.route('**/planilha-config.js', r => r.fulfill({ contentType: 'text/javascript', body: `window.PLANILHA_CIDADES = { url: '${PONTE}', id: 'abc' };` }));
-  await ctx.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({
+  await ctx.route('**/vendor/firebase/**', r => r.fulfill({
     contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: FIREBASE_FALSO[r.request().url().split('/').pop()] }));
   await ctx.route(PONTE, r => {
     if (fora) return r.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, body: 'erro' });
@@ -693,7 +710,7 @@ async function modoNuvem(navegador, url, erros) {
   console.log('Modo nuvem (Firebase simulado)');
   const ctx = await navegador.newContext();
   await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = { apiKey: "teste" };' }));
-  await ctx.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({
+  await ctx.route('**/vendor/firebase/**', r => r.fulfill({
     contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: FIREBASE_FALSO[r.request().url().split('/').pop()] }));
   const p = await ctx.newPage();
   p.on('pageerror', e => erros.push('nuvem: ' + e.message));
@@ -747,7 +764,7 @@ async function calendarioTarefas(navegador, url, erros) {
   const ctx = await navegador.newContext();
   await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = { apiKey: "teste" };' }));
   await ctx.route('**/planilha-config.js', r => r.fulfill({ contentType: 'text/javascript', body: `window.PLANILHA_CIDADES = { url: '${PONTE}', id: 'abc' };` }));
-  await ctx.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({
+  await ctx.route('**/vendor/firebase/**', r => r.fulfill({
     contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: FIREBASE_FALSO[r.request().url().split('/').pop()] }));
   await ctx.route(PONTE, r => {
     const pedido = JSON.parse(r.request().postData()); pedidos.push(pedido);
@@ -978,7 +995,7 @@ async function preencherComIA(navegador, url, erros) {
   const ctx = await navegador.newContext();
   await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = { apiKey: "teste" };' }));
   await ctx.route('**/planilha-config.js', r => r.fulfill({ contentType: 'text/javascript', body: `window.PLANILHA_CIDADES = { url: '${PONTE}', id: 'abc' };` }));
-  await ctx.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({
+  await ctx.route('**/vendor/firebase/**', r => r.fulfill({
     contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: FIREBASE_FALSO[r.request().url().split('/').pop()] }));
   await ctx.route(PONTE, r => {
     const pedido = JSON.parse(r.request().postData()); pedidos.push(pedido);
@@ -1105,7 +1122,7 @@ async function buscarDoBanco(navegador, url, erros) {
   const ctx = await navegador.newContext();
   await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = { apiKey: "teste" };' }));
   await ctx.route('**/planilha-config.js', r => r.fulfill({ contentType: 'text/javascript', body: `window.PLANILHA_CIDADES = { url: '${PONTE}', id: 'abc' };` }));
-  await ctx.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({
+  await ctx.route('**/vendor/firebase/**', r => r.fulfill({
     contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: FIREBASE_FALSO[r.request().url().split('/').pop()] }));
   await ctx.route(PONTE, r => {
     const pedido = JSON.parse(r.request().postData()); pedidos.push(pedido);
@@ -1185,7 +1202,7 @@ async function bancosECartoes(navegador, url, erros) {
   const ctx = await navegador.newContext();
   await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = { apiKey: "teste" };' }));
   await ctx.route('**/planilha-config.js', r => r.fulfill({ contentType: 'text/javascript', body: `window.PLANILHA_CIDADES = { url: '${PONTE}', id: 'abc' };` }));
-  await ctx.route('https://www.gstatic.com/firebasejs/**', r => r.fulfill({
+  await ctx.route('**/vendor/firebase/**', r => r.fulfill({
     contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: FIREBASE_FALSO[r.request().url().split('/').pop()] }));
   await ctx.route(PONTE, r => {
     const pedido = JSON.parse(r.request().postData()); pedidos.push(pedido);

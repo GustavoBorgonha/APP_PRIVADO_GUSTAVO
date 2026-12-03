@@ -8,7 +8,8 @@
  * Como instalar (passo a passo no CONFIGURAR.md):
  *   1. Na planilha: Extensões → Apps Script (ou crie um projeto novo em https://script.google.com).
  *      Apague o que houver e cole este código.
- *   2. Preencha EMAILS_PERMITIDOS com os e-mails que podem usar o app.
+ *   2. Quem pode usar é a lista do Firebase (acesso/permitidos). As regras (firestore.rules) precisam deixar
+ *      quem está na lista ler esse documento: cole o firestore.rules do repositório no console antes.
  *   3. Implantar → Nova implantação → App da Web
  *        Executar como: Eu  ·  Quem pode acessar: Qualquer pessoa
  *   4. Autorize e copie o endereço que termina em /exec.
@@ -21,7 +22,7 @@
  *   (assim o endereço /exec continua o mesmo).
  *
  * Segurança: o endereço é público, mas a ponte só responde se o app mandar um login
- * válido do Firebase de um e-mail desta lista. Ela só mexe nas colunas
+ * válido do Firebase de um e-mail da lista de acesso do Firebase. Ela só mexe nas colunas
  * "Visitei?", "Data da visita" e "Observações" da aba "Cidades".
  */
 
@@ -29,8 +30,8 @@
 const FIREBASE_API_KEY = 'AIzaSyCxPbRVCEDeH0dod1imsw5QLFJfKVw7Nis';
 // ID do projeto do Firebase (o "projectId" do firebase-config.js; não é senha).
 const FIREBASE_PROJETO = 'projetogustavoapp-88b20';
-// Quem pode ler e gravar (em minúsculas).
-const EMAILS_PERMITIDOS = ['seu-email@gmail.com'];
+// Quem pode usar a ponte: os mesmos e-mails da lista do Firebase (documento acesso/permitidos, campo "emails").
+// Não há mais lista aqui: incluir ou tirar alguém é só no console do Firebase.
 // Código (token) do robô do Telegram, que o @BotFather manda ao criar o robô. É senha: não mostre a ninguém.
 const TELEGRAM_TOKEN = 'COLE_AQUI_O_TOKEN_DO_BOTFATHER';
 // Chave da IA (Google Gemini), criada em https://aistudio.google.com/apikey. É senha: não mostre a ninguém.
@@ -94,21 +95,18 @@ function conferirLogin(token) {
   // Limite de logins recusados pelo Firebase por hora: se alguém ficar tentando, a ponte para de perguntar.
   const falhas = Number(cache.get('loginFalhas') || 0);
   if (falhas >= 60) return { ok: false, motivo: 'Muitas tentativas de login recusadas na última hora. Tente de novo mais tarde.' };
-  const r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + FIREBASE_API_KEY, {
-    method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken: token }), muteHttpExceptions: true,
+  // Uma lista só: a ponte lê o documento acesso/permitidos do Firestore COM o login de quem pediu. O Firebase
+  // confere a assinatura do login e as regras (firestore.rules → autorizado()); se ele deixar ler, a pessoa está na lista.
+  const r = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/projects/' + FIREBASE_PROJETO + '/databases/(default)/documents/acesso/permitidos?mask.fieldPaths=x', {
+    method: 'get', headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true,
   });
   if (r.getResponseCode() !== 200) {
-    let detalhe = '';
-    try { detalhe = JSON.parse(r.getContentText()).error.message; } catch (e) { detalhe = r.getContentText().slice(0, 120); }
     cache.put('loginFalhas', String(falhas + 1), 3600);
-    return { ok: false, motivo: 'O Firebase não confirmou o login (' + r.getResponseCode() + ' ' + detalhe + ').' };
+    const cod = r.getResponseCode();
+    return { ok: false, motivo: cod === 403 ? 'Este e-mail não está na lista de acesso do Firebase (acesso/permitidos), ou as regras do Firebase estão desatualizadas (cole o firestore.rules novo no console).'
+      : 'O Firebase não confirmou o login (' + cod + ').' };
   }
-  const u = (JSON.parse(r.getContentText()).users || [])[0];
-  if (!u) return { ok: false, motivo: 'O Firebase não encontrou o usuário deste login.' };
-  if (!u.emailVerified) return { ok: false, motivo: 'O e-mail da conta não está verificado.' };
-  const email = String(u.email || '').toLowerCase();
-  const permitidos = EMAILS_PERMITIDOS.map(function (x) { return String(x).toLowerCase().trim(); });
-  if (permitidos.indexOf(email) < 0) return { ok: false, motivo: 'O e-mail ' + email + ' não está em EMAILS_PERMITIDOS no Apps Script.' };
+  const email = String((dadosDoLogin(token) || {}).email || '').toLowerCase();
   // Guarda por até 5 minutos, mas nunca além do vencimento do próprio login.
   const resta = Math.floor(Number((dadosDoLogin(token) || {}).exp || 0) - Date.now() / 1000);
   if (resta > 30) cache.put(chave, email, Math.min(300, resta - 10));
@@ -121,8 +119,6 @@ function previaLogin(token) {
   if (!d) return 'O login enviado não é um login do Firebase.';
   if (d.aud !== FIREBASE_PROJETO || d.iss !== 'https://securetoken.google.com/' + FIREBASE_PROJETO) return 'O login é de outro projeto do Firebase (confira FIREBASE_PROJETO).';
   if (!(Number(d.exp) > Date.now() / 1000)) return 'O login venceu. Feche e abra o app de novo.';
-  const permitidos = EMAILS_PERMITIDOS.map(function (x) { return String(x).toLowerCase().trim(); });
-  if (permitidos.indexOf(String(d.email || '').toLowerCase()) < 0) return 'O e-mail ' + String(d.email || '').slice(0, 80) + ' não está em EMAILS_PERMITIDOS no Apps Script.';
   if (d.email_verified !== true) return 'O e-mail da conta não está verificado.';
   return '';
 }
@@ -135,6 +131,9 @@ function dadosDoLogin(token) {
     return d && typeof d === 'object' ? d : null;
   } catch (e) { return null; }
 }
+
+// Texto que começa com = + - @ viraria fórmula na planilha: ganha um ' na frente (a planilha mostra só o texto).
+function semFormula(v) { v = String(v == null ? '' : v).slice(0, 2000); return /^[=+\-@\t\r]/.test(v) ? "'" + v : v; }
 
 // Devolve todas as cidades como texto, do jeito que aparecem na planilha.
 function ler(aba) {
@@ -151,7 +150,7 @@ function salvar(aba, mudancas) {
   mudancas.forEach(function (m) {
     const i = nomes.indexOf(String(m.municipio || '').trim());
     if (i < 0) return;
-    aba.getRange(i + 2, 4, 1, 3).setValues([[m.visitei ? 'Sim' : 'Não', m.data || '', m.obs || '']]);
+    aba.getRange(i + 2, 4, 1, 3).setValues([[m.visitei ? 'Sim' : 'Não', semFormula(m.data), semFormula(m.obs)]]);
   });
   SpreadsheetApp.flush();
 }

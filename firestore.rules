@@ -21,7 +21,9 @@ service cloud.firestore {
     match /cotacoes/{id}    { allow read, write: if autorizado(); }   // cotações de fornecedores
     match /compras/{id}     { allow read, write: if autorizado(); }   // lista de compras (um documento por produto)
 
-    // Ninguém altera a lista de acesso pelo app.
+    // Ninguém altera a lista de acesso pelo app. Quem está na lista pode LER o documento da lista:
+    // é assim que a ponte do Google (Apps Script) confere o login, usando a mesma lista do Firebase.
+    match /acesso/permitidos { allow read: if autorizado(); allow write: if false; }
     match /acesso/{doc} { allow read, write: if false; }
 
     // Todo o resto é bloqueado.

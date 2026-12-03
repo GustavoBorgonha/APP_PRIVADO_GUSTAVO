@@ -38,12 +38,21 @@ function htmlMsgs() {
       ${(m.propostas || []).map((p, j) => htmlProposta(p, k, j)).join('')}
     </div>`).join('') + (Chat.pensando ? '<div class="chat-msg ia"><span class="chat-pensando">🐼 <i></i><i></i><i></i></span></div>' : '');
 }
+// Tudo o que o "Salvar" vai gravar na tarefa aparece no cartão (nada escondido).
+function detalhesTarefaProposta(d) {
+  const nomes = id => (pessoa(id) || {}).nome || '?';
+  const para = d.para || (db.pessoas || []).map(x => x.id);
+  const rep = { diaria: 'todo dia', semanal: 'toda semana', mensal: 'todo mês' }[d.repete];
+  return [fmtData(d.data) || 'sem data', d.hora ? d.hora + (d.horaFim ? '–' + d.horaFim : '') : 'sem hora',
+    rep ? '🔁 ' + rep + (d.repete === 'semanal' && (d.dias || []).length ? ' (' + d.dias.map(n => ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][n]).filter(Boolean).join(', ') + ')' : '') + (d.ate ? ' até ' + fmtData(d.ate) : '') : '',
+    para.length ? '👤 ' + para.map(nomes).join(' e ') : '', d.soLembrete ? '🔔 só lembrete' : '', d.obs ? '📝 ' + d.obs : ''].filter(Boolean);
+}
 function htmlProposta(p, k, j) {
   const d = p.dados, ref = `${k}|${j}`;
   const corpo = p.tipo === 'compras' ? `<b>🛒 Lista de compras</b><small>${d.itens.map(esc).join(', ')}</small>`
     : p.tipo === 'lancamento'
-    ? `<span><b>${d.tipo === 'receita' ? '+' : '−'} ${brl(+d.valor || 0)}</b> · ${esc(d.desc || 'Sem descrição')}</span><small>${esc(nomeCatSub(d))} · ${fmtData(d.data)}</small>`
-    : `<b>📅 ${esc(d.titulo)}</b><small>${fmtData(d.data)}${d.hora ? ' · ' + d.hora : ' · sem hora'}${d.repete && d.repete !== 'nao' ? ' · 🔁' : ''}</small>`;
+    ? `<span><b>${d.tipo === 'receita' ? '+' : '−'} ${brl(+d.valor || 0)}</b> · ${esc(d.desc || 'Sem descrição')}</span><small>${esc(nomeCatSub(d))} · ${esc(fmtData(d.data))}${d.fixo ? ' · 📌 fixo' : ''}</small>`
+    : `<b>📅 ${esc(d.titulo)}</b><small>${detalhesTarefaProposta(d).map(esc).join(' · ')}</small>`;
   const estado = p.estado === 'salva' ? '<span class="chat-ok">✓ Salvo</span>' : p.estado === 'descartada' ? '<span class="muted small">Descartado</span>'
     : `<span class="chat-prop-acoes"><button class="btn mini pri" data-a="chatSalvar" data-v="${ref}">Salvar</button><button class="btn mini" data-a="chatEditar" data-v="${ref}">Editar</button><button class="x" data-a="chatDescartar" data-v="${ref}" aria-label="Descartar">✕</button></span>`;
   return `<div class="chat-prop ${p.estado || ''}"><span class="chat-prop-txt">${corpo}</span>${estado}</div>`;

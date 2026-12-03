@@ -16,7 +16,8 @@ if (cfg && cfg.apiKey) {
 }
 
 async function iniciar() {
-  const url = 'https://www.gstatic.com/firebasejs/10.12.2/';
+  // Cópia fixa do Firebase 10.12.2 dentro do app (vendor/firebase): ninguém troca o código no caminho.
+  const url = new URL('vendor/firebase/', location.href).href;
   const [{ initializeApp }, A, F] = await Promise.all([
     import(url + 'firebase-app.js'), import(url + 'firebase-auth.js'), import(url + 'firebase-firestore.js'),
   ]);

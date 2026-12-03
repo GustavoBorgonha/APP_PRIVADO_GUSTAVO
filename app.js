@@ -86,6 +86,46 @@ const brl = v => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', c
 const din = v => `<span class="din">${ui.oculto ? 'R$ ••••' : brl(v)}</span>`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const hoje = () => new Date().toLocaleDateString('sv'); // AAAA-MM-DD no fuso local
+
+/* ---------- faxina dos dados que chegam de fora (nuvem, backup, aparelho) ----------
+   As telas montam HTML com ids, datas, horas e valores direto (ex.: data-v="${l.id}"). Para nada vindo de um
+   backup editado ou da nuvem virar código na tela, cada coleção passa por aqui ao chegar: id fora do formato
+   descarta o registro; data/hora fora do formato ficam vazias; valores viram número; chaves "__proto__" somem. */
+const ID_OK = /^[\w-]{1,80}$/, DATA_OK = /^\d{4}-\d{2}-\d{2}$/, HORA_OK = /^\d{1,2}:\d{2}$/;
+const CAMPOS_DATA = new Set(['data', 'ate', 'inicio', 'dataAlvo', 'dataFim', 'dataCompra', 'loteSaldoData', 'em', 'loteEm']);
+const CAMPOS_HORA = new Set(['hora', 'horaFim']);
+const CAMPOS_NUM = new Set(['valor', 'previsto', 'pago', 'meta', 'saldoBanco', 'loteSaldo', 'parcela', 'parcelas', 'nota', 'seq']);
+const CAMPOS_CHAVE_ID = new Set(['feitos', 'vistos', 'diasRoteiro']);   // objetos cujas chaves são datas ou ids
+function limpo(v, chave, nivel = 0) {
+  if (nivel > 12) return undefined;
+  if (Array.isArray(v)) return v.map(x => limpo(x, chave === 'para' ? 'id' : '', nivel + 1)).filter(x => x !== undefined);
+  if (v && typeof v === 'object') {
+    const o = {};
+    for (const k of Object.keys(v)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      if (CAMPOS_CHAVE_ID.has(chave) && !ID_OK.test(k)) continue;
+      const x = limpo(v[k], k, nivel + 1);
+      if (x !== undefined) o[k] = x;
+    }
+    return o;
+  }
+  if (typeof v === 'string') {
+    if (chave === 'id' || /Id$/.test(chave)) return ID_OK.test(v) ? v : undefined;
+    if (CAMPOS_DATA.has(chave) && v && !DATA_OK.test(v) && !/^\d{4}-\d{2}-\d{2}T[\d:.]+Z?$/.test(v)) return '';
+    if (CAMPOS_HORA.has(chave) && v && !HORA_OK.test(v)) return '';
+    if (CAMPOS_NUM.has(chave)) return Number.isFinite(Number(v)) ? Number(v) : 0;
+    return v;
+  }
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  if (typeof v === 'boolean' || v === null) return v;
+  return undefined;
+}
+// Uma coleção: só registros com id válido (nada de apagar lançamento por outro motivo: campos ruins só ficam vazios).
+function limparColecao(c, lista) {
+  if (!Array.isArray(lista)) return [];
+  return lista.map(x => limpo(x, '')).filter(x => x && typeof x === 'object' && !Array.isArray(x) && ID_OK.test(x.id || ''))
+    .map(x => c === 'lancamentos' && typeof x.data !== 'string' ? { ...x, data: '' } : x);
+}
 const mesAtual = () => hoje().slice(0, 7);
 const fmtData = d => d ? d.split('-').reverse().join('/') : '';
 const soma = (arr, f) => arr.reduce((t, x) => t + (Number(f(x)) || 0), 0);
@@ -146,10 +186,34 @@ function lerArquivo(accept) {
 
 /* ---------- dados ---------- */
 function vazio() { return { versao: 1, lancamentos: [], planos: [], categorias: [], agendados: [], tarefas: [], pessoas: [], cotacoes: [], compras: [] }; }
+// Triagem (da nuvem ou do aparelho): mesma faxina nos itens.
+function limparTriagem(t) {
+  if (!t || typeof t !== 'object' || !Array.isArray(t.itens)) return null;
+  const o = limpo(t, ''); o.itens = limparColecao('triagem', t.itens); return o;
+}
+// De quem são as cópias guardadas só neste aparelho (fila de categorias/tarefas/…, triagem): o e-mail do login
+// que as gravou. Se outra conta (ou alguém sem login) deixou algo aqui, o app pergunta antes de enviar para a nuvem.
+function marcarDono() { try { localStorage.setItem('apg-dono', String(App.usuario?.email || '').toLowerCase()); } catch (e) { /* sem armazenamento */ } }
+function doOutro() {
+  let dono = null; try { dono = localStorage.getItem('apg-dono'); } catch (e) { /* sem armazenamento */ }
+  return dono === null || dono !== String(App.usuario?.email || '').toLowerCase();
+}
+function enviarDoAparelho(chave, oQue) {
+  if (!doOutro()) return true;
+  App.recusados = App.recusados || {};
+  if (App.recusados[chave] !== undefined) return App.recusados[chave];
+  const ok = confirm(`Há ${oQue} guardado(s) só neste aparelho, de outra conta ou de antes do login. Enviar para a nuvem desta conta?`);
+  App.recusados[chave] = ok;
+  if (ok) marcarDono();
+  return ok;
+}
+// Todas as coleções do app, já limpas (as que faltarem viram lista vazia).
+const COLECOES_DB = ['lancamentos', 'planos', 'categorias', 'agendados', 'tarefas', 'pessoas', 'cotacoes', 'compras'];
+function limparDb(d) { const o = {}; COLECOES_DB.forEach(c => { o[c] = limparColecao(c, d[c]); }); return o; }
 function carregar() {
   try {
     const d = JSON.parse(localStorage.getItem(CHAVE));
-    if (d && Array.isArray(d.lancamentos) && Array.isArray(d.planos)) { if (!Array.isArray(d.categorias)) d.categorias = []; if (!Array.isArray(d.agendados)) d.agendados = []; if (!Array.isArray(d.tarefas)) d.tarefas = []; if (!Array.isArray(d.pessoas)) d.pessoas = []; if (!Array.isArray(d.cotacoes)) d.cotacoes = []; if (!Array.isArray(d.compras)) d.compras = []; return d; }
+    if (d && Array.isArray(d.lancamentos) && Array.isArray(d.planos)) return limparDb(d);
   } catch (e) { /* sem dados */ }
   return vazio();
 }
@@ -158,7 +222,7 @@ function salvar() {
   if (App.modo === 'nuvem') {
     App.sincronizar?.(db);
     // Coleções que a nuvem ainda não aceita (regras antigas) ficam salvas neste aparelho.
-    Object.keys(EXTRAS).forEach(c => { if (App.semNuvem[c]) try { localStorage.setItem(EXTRAS[c], JSON.stringify(db[c] || [])); } catch (e) { /* sem armazenamento */ } });
+    Object.keys(EXTRAS).forEach(c => { if (App.semNuvem[c]) try { localStorage.setItem(EXTRAS[c], JSON.stringify(db[c] || [])); marcarDono(); } catch (e) { /* sem armazenamento */ } });
     avisarTarefas();   // tarefas do calendário → ponte do WhatsApp (só se algo mudou)
     return;
   }
@@ -179,7 +243,7 @@ try { ui.oculto = localStorage.getItem('apg-oculto') === '1'; } catch (e) { /* s
    ui.triagem = a triagem (aberta ou pausada); ui.naTriagem = se a tela dela está aberta. */
 const CHAVE_TRIAGEM = 'apg-triagem';
 let triagemLocal = null;
-try { triagemLocal = JSON.parse(localStorage.getItem(CHAVE_TRIAGEM)) || null; } catch (e) { /* sem armazenamento */ }
+try { triagemLocal = limparTriagem(JSON.parse(localStorage.getItem(CHAVE_TRIAGEM))); } catch (e) { /* sem armazenamento */ }
 ui.triagem = triagemLocal;
 ui.naTriagem = false;
 // JSON com chaves em ordem fixa, para saber se a triagem mudou de verdade.
@@ -194,7 +258,7 @@ function guardarTriagem() {
   if (triagemNaNuvem()) { App.salvarTriagem(ui.triagem); return; }
   if (App.modo !== 'local' && App.modo !== 'nuvem') return;
   try {
-    if (ui.triagem) localStorage.setItem(CHAVE_TRIAGEM, json);
+    if (ui.triagem) { localStorage.setItem(CHAVE_TRIAGEM, json); marcarDono(); }
     else localStorage.removeItem(CHAVE_TRIAGEM);
   } catch (e) { /* sem armazenamento */ }
 }
@@ -890,7 +954,7 @@ function infoExtrato(m) {
   if (m.agencia || m.conta) p.push(`Ag ${esc(m.agencia || '—')} · Conta ${esc(m.conta || '—')}`);
   if (typeof m.saldoFinal === 'number') p.push(`saldo final ${din(m.saldoFinal)}${m.saldoData ? ' em ' + fmtData(m.saldoData) : ''}`);
   const gerado = m.gerado || (m.geradoEm ? m.geradoEm + (m.geradoHora ? ' ' + m.geradoHora : '') : '');
-  if (gerado) p.push(`gerado em ${fmtData(gerado.slice(0, 10))}${gerado.length > 10 ? ' às ' + gerado.slice(11) : ''}`);
+  if (gerado) p.push(`gerado em ${esc(fmtData(gerado.slice(0, 10)))}${gerado.length > 10 ? ' às ' + esc(gerado.slice(11)) : ''}`);
   return p.length ? `<span class="info-ext">${p.join(' · ')}</span>` : '';
 }
 
@@ -936,7 +1000,7 @@ function vExtratos() {
           <span class="mov-ic">${g.meio === 'credito' ? '💳' : '🏦'}</span>
           <span class="mov-txt"><strong>${esc(g.banco || 'Banco não informado')} · ${meioRot(g.meio)}${g.titular ? ` <span class="titular">${esc(g.titular)}</span>` : ''}</strong>
             <small>${esc(g.arquivo)}</small>${infoExtrato(g.meta) ? `<small>${infoExtrato(g.meta)}</small>` : ''}
-            <small>${fmtData(datas[0])} a ${fmtData(datas[datas.length - 1])}${g.em ? ' · importado em ' + fmtData(g.em) : ''}</small></span>
+            <small>${fmtData(datas[0])} a ${fmtData(datas[datas.length - 1])}${g.em ? ' · importado em ' + esc(fmtData(String(g.em).slice(0, 10))) : ''}</small></span>
           <span class="lote-num"><b>${g.itens.length}</b><small>${g.itens.length === 1 ? 'lançamento' : 'lançamentos'}</small></span>
           <span class="lote-seta">${IC.seta}</span>
         </div>
@@ -1653,9 +1717,14 @@ ${usados.length === 1 ? 'O lançamento que usa' : `Os ${usados.length} lançamen
     const txt = await escolherArquivo('.json,application/json'); if (!txt) return;
     try {
       const d = JSON.parse(txt);
-      if (!Array.isArray(d.lancamentos) || !Array.isArray(d.planos)) throw 0;
-      if (!confirm('Isso vai substituir os dados atuais por este backup. Continuar?')) return;
-      db = d; reagir('feliz', 'Tudo de volta! 🎉'); salvar(); render(); alert('Backup restaurado!');
+      if (!d || !Array.isArray(d.lancamentos) || !Array.isArray(d.planos)) throw 0;
+      // Só o que tem o formato do app entra (ids, datas, horas e valores conferidos); o resto é descartado e contado.
+      const novo = limparDb(d);
+      const total = COLECOES_DB.reduce((t, c) => t + (Array.isArray(d[c]) ? d[c].length : 0), 0);
+      const ficou = COLECOES_DB.reduce((t, c) => t + novo[c].length, 0);
+      if (!confirm(`Isso vai substituir os dados atuais por este backup (${novo.lancamentos.length} lançamentos, ${novo.planos.length} planos)` +
+        (ficou < total ? `.\n\n${total - ficou} registro(s) fora do formato do app serão ignorados` : '') + '. Continuar?')) return;
+      db = novo; reagir('feliz', 'Tudo de volta! 🎉'); salvar(); render(); alert('Backup restaurado!');
     } catch (e) { alert('Arquivo de backup inválido.'); }
   },
   apagarTudo: () => {
@@ -1816,18 +1885,21 @@ App.carregando = () => {
 // Triagem vinda da nuvem (de qualquer aparelho).
 /* Coleções "extras" da nuvem (categorias, agendados): chegam por conta própria e, se as regras do
    Firebase ainda não as aceitarem, ficam salvas neste aparelho até a regra existir. */
+const NOMES_EXTRAS = { categorias: 'categoria(s)', agendados: 'lançamento(s) futuro(s)', tarefas: 'tarefa(s)', pessoas: 'pessoa(s)', cotacoes: 'cotação(ões)', compras: 'produto(s) da lista de compras' };
 const EXTRAS = { categorias: 'apg-categorias', agendados: 'apg-agendados', tarefas: 'apg-tarefas', pessoas: 'apg-pessoas', cotacoes: 'apg-cotacoes', compras: 'apg-compras' };
 App.semNuvem = {}; App.extrasPendentes = {};
 App.receberExtra = (c, docs) => {
+  docs = limparColecao(c, docs);
   db[c] = docs;
   if (c === 'categorias') versaoCats++;
   // O que foi criado enquanto a nuvem recusava estava só neste aparelho: junta e envia.
   let local = null;
-  try { local = JSON.parse(localStorage.getItem(EXTRAS[c])); } catch (e) { /* sem armazenamento */ }
+  try { local = limparColecao(c, JSON.parse(localStorage.getItem(EXTRAS[c]))); } catch (e) { /* sem armazenamento */ }
   if (Array.isArray(local) && local.length) {
     const ids = new Set(docs.map(d => d.id));
     const faltam = local.filter(x => x && x.id && !ids.has(x.id));
-    if (faltam.length) { db[c] = [...docs, ...faltam]; App.extrasPendentes[c] = true; }
+    if (faltam.length && enviarDoAparelho(c, `${faltam.length} ${NOMES_EXTRAS[c] || c}`)) { db[c] = [...docs, ...faltam]; App.extrasPendentes[c] = true; }
+    else if (faltam.length) { /* recusado: fica no aparelho, sem enviar */ }
     else try { localStorage.removeItem(EXTRAS[c]); } catch (e) { /* sem armazenamento */ }
   }
   if (App.modo === 'nuvem') { enviarExtrasPendentes(); renderSeguro(); if (c === 'tarefas' || c === 'pessoas') avisarTarefas(); }
@@ -1843,14 +1915,15 @@ App.semExtraNaNuvem = (c, e) => {
   console.error(e);
   if (App.semNuvem[c]) return;
   App.semNuvem[c] = e && e.code === 'permission-denied' ? 'regras' : 'erro';
-  try { db[c] = JSON.parse(localStorage.getItem(EXTRAS[c])) || db[c] || []; } catch (x) { /* sem armazenamento */ }
+  try { db[c] = limparColecao(c, JSON.parse(localStorage.getItem(EXTRAS[c])) || db[c] || []); } catch (x) { /* sem armazenamento */ }
   if (c === 'categorias') versaoCats++;
   renderSeguro();
 };
 App.receberTriagem = t => {
+  t = limparTriagem(t);
   const primeira = !App.triagemRecebida; App.triagemRecebida = true;
   // Primeira vez: se a nuvem não tem triagem e este aparelho tinha uma, envia a deste aparelho.
-  if (primeira && !t && triagemLocal) {
+  if (primeira && !t && triagemLocal && enviarDoAparelho('triagem', 'uma triagem de extrato')) {
     ui.triagem = triagemLocal; triagemLocal = null;
     try { localStorage.removeItem(CHAVE_TRIAGEM); } catch (e) { /* sem armazenamento */ }
     if (App.modo === 'nuvem') guardarTriagem();
@@ -1880,7 +1953,7 @@ function renderSeguro() {
   else render();
 }
 App.receber = (colecao, docs, pronto) => {
-  db[colecao] = docs;
+  db[colecao] = limparColecao(colecao, docs);
   if (!pronto) return;
   if (App.modo === 'carregando') {
     App.modo = 'nuvem';

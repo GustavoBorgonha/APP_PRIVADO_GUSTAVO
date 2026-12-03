@@ -276,12 +276,18 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   `onSnapshot` chamam `App.receber()`.
 - `firebase-config.js` — configuração pública do Firebase (não é segredo).
 - **Segurança** (auditoria dez/2026, Cloudflare security-audit-skill + /security-review): `_headers` tem CSP (`script-src` só 'self' +
-  gstatic/apis.google/unpkg, `frame-ancestors 'none'`) e `X-Frame-Options: DENY` — o teste aplica a mesma CSP e falha se algo
+  apis.google/unpkg, `frame-ancestors 'none'`) e `X-Frame-Options: DENY` — o teste aplica a mesma CSP e falha se algo
   for bloqueado; ao adicionar script de outro endereço, inclua-o na CSP. Nada de `onclick=`/script embutido. Texto de fora (banco,
   planilha, IA) sempre por `esc()`, inclusive em `bindTooltip`/`hora`. Planilha .csv passa por `semFormula`. "Sair" (`App.sair`)
   apaga o cache do Firebase (`terminate` + `clearIndexedDbPersistence`, recarrega) e `apg-chat`/`apg-pluggy-*`/`apg-cidades`.
   A ponte (`conferirLogin`) olha o login antes de gastar UrlFetch (`previaLogin`: projeto `FIREBASE_PROJETO`, validade, e-mail) e
   para após 60 recusas/hora. Apagar custo/aporte/tarefa do plano pede confirmação.
+  **Firebase em `vendor/firebase/`** (cópia fixa do 10.12.2, ver LEIA-ME de lá; o teste simula essa pasta). **Uma lista de acesso só**:
+  a ponte confere o login lendo `acesso/permitidos` no Firestore com o token da pessoa (as regras deixam quem está na lista ler) —
+  não existe mais `EMAILS_PERMITIDOS`. **Faxina na entrada** (`limpo`/`limparColecao`/`limparDb`/`limparTriagem` em app.js): nuvem,
+  backup, aparelho e triagem passam por ela — id fora de `[\w-]` descarta o registro, data/hora fora do formato viram '', valores
+  viram número, `__proto__` some. Filas guardadas só no aparelho levam o dono (`apg-dono`): de outra conta, pergunta antes de enviar.
+  Planilha de cidades: a ponte grava com `semFormula`. Cartão de tarefa proposta pelo chat mostra todos os campos (`detalhesTarefaProposta`).
 - `sw.js`, `manifest.webmanifest`, `icons/` — instalação como app e uso offline.
   Ao mudar a lista de arquivos do app, atualize `ARQUIVOS` e a versão do `CACHE` em `sw.js`.
 - `tests/smoke.js` — teste no navegador (Playwright) dos modos local e nuvem (Firebase simulado).
