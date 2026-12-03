@@ -8,7 +8,7 @@ const Chat = { msgs: [], pensando: false, arquivo: null, nomeArquivo: '' };
 try { Chat.msgs = JSON.parse(localStorage.getItem('apg-chat')) || []; } catch (e) { Chat.msgs = []; }
 function gravarChat() {
   Chat.msgs = Chat.msgs.slice(-40);
-  try { localStorage.setItem('apg-chat', JSON.stringify(Chat.msgs)); } catch (e) { /* sem armazenamento */ }
+  if (!App.saindo) try { localStorage.setItem('apg-chat', JSON.stringify(Chat.msgs)); } catch (e) { /* sem armazenamento */ }
 }
 
 const SUGESTOES_CHAT = ['Quanto gastei este mês?', 'Gastei 45 no mercado hoje', 'Onde estou gastando mais?', 'Dentista sexta às 14h'];

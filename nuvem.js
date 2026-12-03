@@ -37,7 +37,7 @@ async function iniciar() {
   App.sair = async () => {
     const enviou = await Promise.race([F.waitForPendingWrites ? F.waitForPendingWrites(fs).then(() => true, () => true) : Promise.resolve(true),
       new Promise(r => setTimeout(() => r(false), 4000))]);
-    if (!enviou && !confirm('Ainda há alterações que não chegaram à nuvem (sem internet?). Se sair agora, elas se perdem. Sair mesmo assim?')) return;
+    if (!enviou && !confirm('Ainda há alterações que não chegaram à nuvem (sem internet?). Se sair agora, elas se perdem. Sair mesmo assim?')) { App.saindo = false; return; }
     escutas.forEach(u => u()); escutas = [];
     await A.signOut(auth);
     try { if (F.terminate) await F.terminate(fs); if (F.clearIndexedDbPersistence) await F.clearIndexedDbPersistence(fs); } catch (e) { console.error(e); }

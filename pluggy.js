@@ -15,7 +15,7 @@ const PLUGGY_VALIDADE = 30 * 60 * 1000;
 function lerMemPluggy() { try { return JSON.parse(localStorage.getItem('apg-pluggy')) || {}; } catch (e) { return {}; } }
 function gravarMemPluggy(m) { try { localStorage.setItem('apg-pluggy', JSON.stringify(m)); } catch (e) { /* sem armazenamento */ } }
 let cacheBancos = (() => { try { return JSON.parse(localStorage.getItem('apg-pluggy-cache')) || null; } catch (e) { return null; } })();
-function gravarCacheBancos(c) { cacheBancos = c; try { localStorage.setItem('apg-pluggy-cache', JSON.stringify(c)); } catch (e) { /* sem armazenamento */ } }
+function gravarCacheBancos(c) { if (App.saindo) return; cacheBancos = c; try { localStorage.setItem('apg-pluggy-cache', JSON.stringify(c)); } catch (e) { /* sem armazenamento */ } }
 
 
 const TIPO_CONTA_PLUGGY = { CHECKING_ACCOUNT: 'Conta corrente', SAVINGS_ACCOUNT: 'Poupança', CREDIT_CARD: 'Cartão de crédito' };
@@ -71,7 +71,7 @@ function pedirBancosSeVelho() {
    origem do banco; o que já veio por arquivo (OFX/CSV) com mesmo valor/tipo (±1 dia) é pulado. Tudo editável depois e
    "Cancelar importação" (Extratos) desfaz o lote. "apg-pluggy-auto" = { dia, n, ligados, em, erro, desligado }. */
 function lerAuto() { try { return JSON.parse(localStorage.getItem('apg-pluggy-auto')) || {}; } catch (e) { return {}; } }
-function gravarAuto(r) { try { localStorage.setItem('apg-pluggy-auto', JSON.stringify(r)); } catch (e) { /* sem armazenamento */ } }
+function gravarAuto(r) { if (App.saindo) return; try { localStorage.setItem('apg-pluggy-auto', JSON.stringify(r)); } catch (e) { /* sem armazenamento */ } }
 let importando = false;
 function agendarImportacao() {
   if (!pluggyPronta() || App.modo !== 'nuvem' || importando) return;

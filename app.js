@@ -1671,7 +1671,9 @@ ${usados.length === 1 ? 'O lançamento que usa' : `Os ${usados.length} lançamen
   // Ao sair da conta, a triagem salva neste aparelho é apagada (para a próxima pessoa não ver o extrato).
   // Sair da conta: a triagem continua na nuvem; só some deste aparelho (e da cópia local, se houver).
   // Também apaga a conversa do chat, a cópia dos bancos (Pluggy) e a lista de cidades guardadas neste aparelho.
+  // App.saindo: pedidos ao banco/IA que terminarem depois disso não gravam mais nada no aparelho.
   sair: () => {
+    App.saindo = true;
     ui.triagem = null; ui.naTriagem = false; triagemGuardada = '';
     ['apg-chat', 'apg-pluggy-cache', 'apg-pluggy-auto', 'apg-cidades', 'apg-avisos-env']
       .concat([CHAVE_TRIAGEM]).forEach(k => { try { localStorage.removeItem(k); } catch (e) { /* sem armazenamento */ } });

@@ -724,10 +724,16 @@ async function modoNuvem(navegador, url, erros) {
   confere(true, 'lançamento apagado some da nuvem');
 
   await abrirMais(p, 'dados');
-  await p.evaluate(() => { localStorage.setItem('apg-chat', '[{"de":"eu","txt":"segredo"}]'); localStorage.setItem('apg-pluggy-cache', '{}'); });
+  await p.evaluate(() => {
+    localStorage.setItem('apg-chat', '[{"de":"eu","txt":"segredo"}]'); localStorage.setItem('apg-pluggy-cache', '{}');
+    // Simula um pedido ao banco / ao chat que termina logo depois do "Sair": não pode gravar de novo.
+    document.addEventListener('click', e => { if (e.target.closest('[data-a=sair]')) { gravarCacheBancos({ em: 1, contas: [] }); gravarChat(); gravarAuto({ dia: 'x' }); } });
+  });
   await p.click('text=Sair');
   await p.waitForSelector('text=Entrar com Google');
   confere(true, 'sair volta para a tela de entrada');
+  await p.waitForLoadState('load');   // "Sair" recarrega a página
+  await p.waitForTimeout(500);         // dá tempo de um pedido ao banco que estava no meio terminar (não pode gravar nada)
   confere(await p.evaluate(() => !localStorage.getItem('apg-chat') && !localStorage.getItem('apg-pluggy-cache')),
     'sair apaga deste aparelho a conversa do chat e a cópia dos bancos');
   await ctx.close();
