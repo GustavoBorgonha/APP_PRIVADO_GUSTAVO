@@ -381,6 +381,7 @@ function cartaoCompromissos() {
     const pend = t.itens.filter(i => i.estado === 'pendente').length;
     itens.push(linha('🧾', `Triagem: ${pend} para conferir`, esc(t.arquivo), 'retomarTriagem', undefined, 'alerta'));
   }
+  linhasRoteiroHoje().forEach(r => itens.push(linha('🗺️', esc(r.titulo), esc(r.sub), 'abrirPlano', r.p.id)));
   if (typeof avisoCidadesGlobal === 'function' && avisoCidadesGlobal()) itens.push(linha('⚠️', 'Cidades não estão sincronizando', 'Alterações guardadas só neste aparelho', 'aba', 'cidades', 'alerta'));
   vencidos().forEach(o => itens.push(linha('🔔', `${esc(o.a.desc)} · ${din(o.a.valor)}`, `${rotuloVencimento(o.data)} · toque para confirmar`, 'agConfirmar', o.chave, 'alerta')));
   if (typeof cacheBancos !== 'undefined' && pluggyPronta()) {
@@ -838,6 +839,7 @@ function vPlano(p) {
     </div>
     <div class="card"><div class="barra" style="height:12px"><i style="width:${pct}%"></i></div>
       <div class="linha"><span>${pct.toLocaleString("pt-BR",{maximumFractionDigits:1})}% da meta</span><span class="muted">${feitas}/${p.tarefas.length} tarefas concluídas</span></div></div>
+    ${cartaoRoteiro(p)}
 
     <div class="card"><h2>Custos previstos</h2>
       <div class="rolagem"><table class="tabela">
@@ -852,6 +854,7 @@ function vPlano(p) {
       </table></div>
       <form class="add" data-f="addItem" data-p="${p.id}"><input name="desc" placeholder="Novo item de custo" required><input name="previsto" type="number" step="0.01" min="0" placeholder="Valor" style="max-width:130px"><button class="btn">Adicionar</button></form>
     </div>
+    ${cartaoGastoReal(p)}
 
     <div class="cols-2">
       <div class="card"><h2>Dinheiro guardado</h2>
@@ -1383,12 +1386,14 @@ function modalPlano(p, tipoInicial) {
     <form class="form" data-f="modal">
       <label class="full">Tipo<select name="tipo">${Object.entries(TIPOS).map(([k, t]) => `<option value="${k}" ${p.tipo === k ? 'selected' : ''}>${t.emoji} ${t.nome}</option>`).join('')}</select></label>
       <label class="full">Nome<input name="nome" required value="${esc(p.nome)}" placeholder="Ex.: Férias em Gramado, Nosso casamento, Apartamento"></label>
-      <label>Data alvo<input name="dataAlvo" type="date" value="${p.dataAlvo || ''}"></label>
+      <label>Data alvo <span class="muted small">(na viagem: a ida)</span><input name="dataAlvo" type="date" value="${p.dataAlvo || ''}"></label>
+      <label>Data final <span class="muted small">(opcional; na viagem: a volta)</span><input name="dataFim" type="date" value="${p.dataFim || ''}"></label>
       <label>Meta (R$)<input name="meta" type="number" step="0.01" min="0" value="${p.meta || ''}" placeholder="Vazio = soma dos custos"></label>
       ${novo ? '<p class="muted small full" style="margin:0">Vamos adicionar uma lista sugerida de custos e tarefas para esse tipo de plano. Você pode editar tudo depois.</p>' : ''}
       <div class="modal-acoes full"><button type="button" class="btn" data-a="fecharModal">Cancelar</button><button class="btn pri">Salvar</button></div>
     </form>`, d => {
-    const dados = { tipo: d.tipo, nome: d.nome.trim(), dataAlvo: d.dataAlvo, meta: parseValor(d.meta) };
+    if (d.dataFim && d.dataAlvo && d.dataFim < d.dataAlvo) { alert('A data final precisa ser depois da data alvo.'); return false; }
+    const dados = { tipo: d.tipo, nome: d.nome.trim(), dataAlvo: d.dataAlvo, dataFim: d.dataFim || '', meta: parseValor(d.meta) };
     if (novo) {
       const t = TIPOS[d.tipo];
       const np = { id: uid(), ...dados, criadoEm: hoje(), notas: '', aportes: [],
@@ -1413,7 +1418,7 @@ function lerPlanoColado(texto) {
   const data = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : '';
   const lista = x => Array.isArray(x) ? x : [];
   const plano = {
-    tipo: TIPOS[p.tipo] ? p.tipo : 'outro', nome: String(p.nome).trim(), dataAlvo: data(p.dataAlvo), meta: Math.abs(parseValor(p.meta)) || '',
+    tipo: TIPOS[p.tipo] ? p.tipo : 'outro', nome: String(p.nome).trim(), dataAlvo: data(p.dataAlvo), dataFim: data(p.dataFim), meta: Math.abs(parseValor(p.meta)) || '',
     notas: String(p.notas || ''),
     itens: lista(p.itens).filter(i => i && String(i.desc || '').trim())
       .map(i => ({ id: uid(), desc: String(i.desc).trim(), previsto: Math.abs(parseValor(i.previsto)), pago: Math.abs(parseValor(i.pago)) })),
@@ -1422,6 +1427,8 @@ function lerPlanoColado(texto) {
     tarefas: lista(p.tarefas).map(x => typeof x === 'string' ? { texto: x } : x || {}).filter(x => String(x.texto || '').trim())
       .map(x => ({ id: uid(), texto: String(x.texto).trim(), feito: !!x.feito })),
   };
+  const rot = lerRoteiroColado(p.roteiro || j.roteiro);
+  plano.roteiro = rot.roteiro; plano.diasRoteiro = rot.dias;
   const agendados = lista(j.agendados || p.agendados).filter(a => a && String(a.desc || '').trim() && parseValor(a.valor) && data(a.inicio))
     .map(a => ({ id: 'ag-' + uid(), tipo: a.tipo === 'receita' ? 'receita' : 'despesa', desc: String(a.desc).trim(), categoria: String(a.categoria || 'Outros'),
       valor: Math.abs(parseValor(a.valor)), inicio: a.inicio, repete: ['mensal', 'semanal', 'anual'].includes(a.repete) ? a.repete : 'nao',
@@ -1441,7 +1448,9 @@ function modalColarPlano() {
     const { plano: np, agendados } = r;
     const igual = db.planos.find(x => x.nome.trim().toLowerCase() === np.nome.toLowerCase());
     let alvo;
-    if (igual && confirm(`Já existe o plano "${igual.nome}". Substituir o conteúdo dele por este?\n\nOK = substituir · Cancelar = criar outro plano`)) {
+    const naAgenda = igual ? (db.tarefas || []).filter(t => t.roteiro && t.roteiro.plano === igual.id) : [];
+    if (igual && confirm(`Já existe o plano "${igual.nome}". Substituir o conteúdo dele por este?${naAgenda.length ? `\n\nOs ${naAgenda.length} compromisso(s) do roteiro antigo saem da Agenda.` : ''}\n\nOK = substituir · Cancelar = criar outro plano`)) {
+      if (naAgenda.length) db.tarefas = db.tarefas.filter(t => !naAgenda.includes(t));
       Object.assign(igual, np); alvo = igual;
     } else {
       alvo = { id: uid(), criadoEm: hoje(), ...np }; db.planos.push(alvo);
@@ -1450,7 +1459,9 @@ function modalColarPlano() {
     ui.aba = 'planos'; ui.plano = alvo.id;
     reagir('feliz', 'Plano colado! Tudo no lugar 🐼✨');
     alert(`Plano "${alvo.nome}" pronto: ${alvo.itens.length} custo(s), ${alvo.aportes.length} valor(es) guardado(s), ${alvo.tarefas.length} tarefa(s)` +
-      (agendados.length ? ` e ${agendados.length} lançamento(s) futuro(s).` : '.'));
+      (alvo.roteiro.length ? `, ${alvo.roteiro.length} item(ns) no roteiro` : '') + (agendados.length ? ` e ${agendados.length} lançamento(s) futuro(s).` : '.'));
+    // Roteiro com horário: oferece pôr na Agenda (depois que esta janela fechar).
+    if (alvo.roteiro.some(r => r.hora)) setTimeout(() => modalAgendaRoteiro(alvo), 0);
   });
 }
 
@@ -1663,7 +1674,7 @@ ${usados.length === 1 ? 'O lançamento que usa' : `Os ${usados.length} lançamen
   },
 };
 
-Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes, acoesIA, acoesPluggy, acoesChat, acoesCompras, acoesPrevisao, acoesArrumar, acoesGrupos);
+Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes, acoesIA, acoesPluggy, acoesChat, acoesCompras, acoesPrevisao, acoesArrumar, acoesGrupos, acoesRoteiro);
 
 document.addEventListener('click', e => {
   // Fecha o menu "⋯ Mais" ao clicar fora dele.
@@ -1701,6 +1712,7 @@ document.addEventListener('change', e => {
   const el = e.target, c = el.dataset.c; if (!c) return;
   if (mudouConfigBanco(el)) { render(); return; }
   if (mudouCompra(el)) { salvar(); render(); return; }
+  const mr = mudouRoteiro(el); if (mr) { if (mr !== 'feito') { salvar(); render(); } return; }
   if (mudouPrevisao(el)) { salvar(); render(); const r = $('#modal-body .prev-cats'); const y = r ? $('#modal-body').parentElement.scrollTop : 0; modalPrevisao('dia'); $('#modal-body').parentElement.scrollTop = y; return; }
   const p = el.dataset.p && plano(el.dataset.p);
   if (c === 'mes' && el.value) ui.mes = el.value;
@@ -1723,7 +1735,7 @@ document.addEventListener('change', e => {
       Object.entries(t.feitos || {}).forEach(([k, v]) => { if (k >= limite) feitos[k] = v; });
       if (el.checked) feitos[d] = { em: new Date().toISOString(), por: e ? e.id : '' }; else delete feitos[d];
       t.feitos = feitos;
-    } else { t.feito = el.checked; t.feitoEm = el.checked ? new Date().toISOString() : ''; t.feitoPor = el.checked && e ? e.id : ''; }
+    } else { t.feito = el.checked; t.feitoEm = el.checked ? new Date().toISOString() : ''; t.feitoPor = el.checked && e ? e.id : ''; roteiroDaTarefa(t); }
     if (t.feito) reagir('feliz', 'Tarefa feita! 💪');
   }
   else if (c === 'rev') {

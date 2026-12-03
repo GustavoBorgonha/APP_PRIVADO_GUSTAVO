@@ -99,7 +99,7 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   Saídas aparecem em vermelho (CSS em `.mov-val`), transferências entre contas em cinza. Não versionar extratos reais; os testes usam
   extratos de mentira.
 - Planos: "📋 Colar plano" (`modalColarPlano`/`lerPlanoColado`) cria um plano a partir de um texto JSON
-  (`{ plano: { tipo, nome, dataAlvo, meta, itens[{desc,previsto,pago}], aportes[{valor,data,obs}], tarefas[], notas }, agendados[] }`);
+  (`{ plano: { tipo, nome, dataAlvo, dataFim, meta, itens[{desc,previsto,pago}], aportes[{valor,data,obs}], tarefas[], roteiro[], notas }, agendados[] }`);
   mesmo nome pergunta se substitui. Serve para montar planos fora do app e colar.
 - `revisao.js` — duas telas internas abertas por Finanças: **Revisar categoria** (`vRevisao`, aba `revisao`):
   período + categoria → cartões estilo triagem para trocar categoria/descrição e confirmar ou pular; sugere
@@ -250,6 +250,14 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   Arrumar dados (`cartaoArrumarCats`): `mudancasSugeridas` → "Revisar na tabela" (`organizarSugestao`), `catsSemUso` (cadastradas sem
   lançamento/agendado → apagar) e `subsPeloHistorico` (sub pelo mesmo estabelecimento ou nome da sub no texto → "Preencher").
   Finanças: `cartaoParaOnde` soma por categoria (abre as subs) e mostra a barra essencial × fútil.
+- `roteiro.js` — **🗺️ Roteiro e 💸 gasto real dos planos** (aparece em planos de viagem ou que já têm roteiro). `p.roteiro` [{ id, data, hora,
+  titulo, detalhe, feito, tarefaId }] + `p.diasRoteiro` { data: nome do dia }: checklist por dia (`cartaoRoteiro`, `modalRoteiro`), "próximo"
+  = primeiro item de hoje não feito; no Início, `linhasRoteiroHoje` nos compromissos. "📅 Pôr na Agenda" (`modalAgendaRoteiro`; também
+  oferecido ao colar um plano com roteiro) cria tarefas do Calendário (só lembrete por padrão) com `t.roteiro = { plano, item }`; marcar
+  feito num lado marca no outro (`mudouRoteiro`/`roteiroDaTarefa`); editar/excluir o item muda/tira a tarefa. Gasto real (`gastoReal`,
+  `cartaoGastoReal`, `modalGastoPlano`): despesas fora de TRANSF entre `p.dataAlvo` (ida) e `p.dataFim` (volta; senão as datas do roteiro),
+  − `p.gastoFora` + `p.gastoMais` (pagos em outras datas, pela busca), × previsto dos custos. "Colar plano" aceita `dataFim` e `roteiro`
+  (lista `[{data,hora,titulo,detalhe}]` ou por dia `[{data,titulo,itens:[{hora,titulo,detalhe}]}]`, `lerRoteiroColado`).
 - `cidades.js` + `planilha-config.js` — tela "Cidades de SC" (aba interna `cidades`, entrada pelo cartão em
   Planos), espelho da planilha do Google "Cidades_SC_visitadas" (aba Cidades). A planilha é a fonte: o app
   fala com ela por uma ponte em Apps Script (`apps-script/Codigo.gs`, publicada como App da Web; a URL vai em

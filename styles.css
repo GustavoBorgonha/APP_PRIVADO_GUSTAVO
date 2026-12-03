@@ -1427,3 +1427,40 @@ label > select[data-subsel], label > span > select { height: 44px; }
 .rev-lote-campos .larga { grid-column: 1 / -1; }
 @media (max-width: 600px) { .rev-lote-campos { grid-template-columns: 1fr; } }
 .seletor-ic.vazio { padding: 0; margin: 0; height: 32px; min-height: 0; }
+
+/* ---------- roteiro e gasto real dos planos (roteiro.js) ---------- */
+.roteiro .rot-dia { border: 1px solid var(--line); border-radius: 16px; padding: 4px 12px; margin-bottom: 10px; }
+.roteiro .rot-dia.hoje { border-color: var(--line-forte); background: var(--soft); }
+.roteiro .rot-dia > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; cursor: pointer; list-style: none; }
+.roteiro .rot-dia > summary::-webkit-details-marker { display: none; }
+.roteiro .rot-dia > summary::before { content: '›'; font-size: 18px; color: var(--muted); transition: transform .2s; margin-right: 2px; }
+.roteiro .rot-dia[open] > summary::before { transform: rotate(90deg); }
+.roteiro .rot-dia-t { flex: 1; min-width: 0; }
+.selo-hoje { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 99px; background: var(--ink); color: var(--ink-text); vertical-align: 1px; }
+.rot-item { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); }
+.rot-item input[type=checkbox] { margin-top: 3px; flex: none; }
+.rot-hora { flex: none; width: 46px; font-variant-numeric: tabular-nums; font-weight: 600; padding-top: 1px; }
+.rot-txt { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; }
+.rot-txt small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; white-space: pre-line; }
+.rot-item.feita .rot-txt b, .rot-item.feita .rot-hora { text-decoration: line-through; color: var(--muted); }
+.rot-item.prox { background: var(--aurora-suave); margin: 0 -12px; padding: 9px 12px; border-radius: 12px; }
+.rot-dia-acoes { display: flex; gap: 16px; flex-wrap: wrap; padding: 8px 0 10px; border-top: 1px solid var(--line); }
+.rot-acoes { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+.gasto-plano .gp-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.gasto-plano .gp-nums .rot { font-size: 13px; color: var(--muted); }
+.gasto-plano .gp-nums .val { font-size: 20px; font-weight: 600; }
+.barra.estourou > i { background: var(--red); }
+.gp-cats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.gp-cats .arr-chip { padding: 4px 10px; }
+.gp-lista { display: flex; flex-direction: column; margin-bottom: 8px; }
+.gp-l { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.gp-l input { flex: none; }
+.gp-ic { flex: none; width: 28px; display: grid; place-items: center; }
+.gp-ic .ic-cat, .gp-ic img { width: 24px; height: 24px; }
+.gp-t { flex: 1; min-width: 0; }
+.gp-t b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gp-t small { color: var(--muted); }
+.gp-v { flex: none; font-variant-numeric: tabular-nums; }
+#gp-busca { width: 100%; margin: 4px 0 6px; }
+.rot-ag-lista { max-height: 40vh; overflow: auto; border: 1px solid var(--line); border-radius: 12px; padding: 0 10px; }
+@media (max-width: 600px) { .gasto-plano .gp-nums .val { font-size: 16px; } }

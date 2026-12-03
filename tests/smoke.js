@@ -1528,6 +1528,81 @@ async function gruposDeCategorias(navegador, url, erros) {
   await ctx.close();
 }
 
+async function roteiroEGastoReal(navegador, url, erros) {
+  console.log('Roteiro da viagem (checklist, Agenda) e gasto real do plano');
+  const ctx = await navegador.newContext();
+  await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = null;' }));
+  const p = await ctx.newPage();
+  p.on('pageerror', e => erros.push('roteiro: ' + e.message));
+  p.on('dialog', d => d.accept(d.type() === 'prompt' ? 'praias e volta' : undefined));
+  await p.goto(url);
+  const d = await p.evaluate(() => {
+    db.pessoas = [{ id: 'pa', nome: 'Ana' }]; salvar();
+    return { hj: hoje(), am: somaDias(hoje(), 1), antes: somaDias(hoje(), -10) };
+  });
+  await p.click('.nav >> text=Planos');
+  await p.click('[data-a=colarPlano]');
+  await p.fill('#modal textarea[name=texto]', JSON.stringify({ plano: { tipo: 'viagem', nome: 'Praia de moto', dataAlvo: d.hj,
+    itens: [{ desc: 'Passeios', previsto: 1000 }],
+    roteiro: [{ data: d.hj, titulo: 'viagem de ida', itens: [{ hora: '08:00', titulo: 'Café' }, { hora: '9h15', titulo: 'Bondinho', detalhe: 'Av. Atlântica, 6006' }] },
+      { data: d.am, hora: '07:30', titulo: 'Praia cedo' }, { data: d.am, titulo: 'Fechar as malas' }] } }));
+  await p.click('#modal button.pri');
+  await p.waitForSelector('#rot-ag');
+  confere(await p.locator('#rot-ag .gp-l').count() === 3, 'colar plano com roteiro oferece pôr na Agenda só o que tem hora');
+  await p.click('#modal button.pri');
+  confere(await p.evaluate(() => { const ts = db.tarefas.filter(t => t.roteiro); const pl = db.planos.find(x => x.nome === 'Praia de moto');
+    return ts.length === 3 && ts.every(t => t.soLembrete && t.para[0] === 'pa' && pl.roteiro.find(r => r.id === t.roteiro.item).tarefaId === t.id) && ts.some(t => t.hora === '09:15' && t.obs.includes('6006')); }),
+    'cada item com hora vira compromisso no Calendário (só lembrete, ligado ao roteiro)');
+  confere(await p.locator('.rot-item').count() === 4 && (await p.textContent('.rot-dia.hoje summary')).includes('viagem de ida') && (await p.textContent('.rot-item.prox')).includes('Café'),
+    'roteiro aparece por dia, com o nome do dia e o próximo item de hoje');
+  await p.check('.rot-item:has-text("Café") input[data-c=rotFeito]');
+  confere(await p.evaluate(() => db.tarefas.find(t => t.titulo === 'Café').feito) && (await p.textContent('.rot-item.prox')).includes('Bondinho'),
+    'marcar no roteiro marca na Agenda e passa para o próximo');
+  await p.click('.nav >> text=Início');
+  confere((await p.textContent('.comp-card')).includes('09:15 · Bondinho'), 'Início mostra o próximo item do roteiro de hoje');
+  await p.evaluate(() => { const t = db.tarefas.find(x => x.titulo === 'Bondinho'); t.feito = true; roteiroDaTarefa(t); });
+  confere(await p.evaluate(() => db.planos.find(x => x.nome === 'Praia de moto').roteiro.find(r => r.titulo === 'Bondinho').feito), 'marcar na Agenda marca no roteiro');
+  // Editar o item muda o compromisso; excluir tira da Agenda.
+  await p.click('.comp-card >> text=Praia de moto');
+  await p.click('.rot-txt:has-text("Praia cedo")');
+  await p.fill('#modal [name=hora]', '07:00');
+  await p.click('#modal button.pri');
+  confere(await p.evaluate(() => db.tarefas.find(t => t.titulo === 'Praia cedo').hora === '07:00'), 'editar o item do roteiro muda o compromisso na Agenda');
+  await p.click('.rot-txt:has-text("Praia cedo")');
+  await p.click('#modal [data-a=rotApagar]');
+  confere(await p.evaluate(() => !db.tarefas.some(t => t.titulo === 'Praia cedo')) && await p.locator('.rot-item').count() === 3, 'excluir o item tira o compromisso da Agenda');
+  await p.click(`[data-a=rotNomeDia][data-v="${d.am}"]`);
+  confere((await p.textContent('.rot-dia:not(.hoje) summary')).includes('praias e volta'), 'dá para dar nome ao dia');
+  await p.click('[data-a=rotNovo] >> nth=-1');
+  await p.fill('#modal [name=titulo]', 'Sorvete');
+  await p.click('#modal button.pri');
+  confere(await p.locator('.rot-item:has-text("Sorvete")').count() === 1, 'adicionar item no roteiro');
+
+  // Gasto real: despesas dos dias da viagem (sem transferências), tirar o que não foi da viagem e incluir de outras datas.
+  await p.evaluate(dd => {
+    db.lancamentos.push({ id: 'g1', tipo: 'despesa', desc: 'Ingresso bondinho', categoria: 'Lazer', valor: 150, data: dd.hj },
+      { id: 'g2', tipo: 'despesa', desc: 'Almoço na praia', categoria: 'Alimentação', valor: 80, data: dd.am },
+      { id: 'g3', tipo: 'despesa', desc: 'Aluguel de casa', categoria: 'Moradia', valor: 1000, data: dd.hj },
+      { id: 'g4', tipo: 'despesa', desc: 'Hospedagem Airbnb', categoria: 'Lazer', valor: 400, data: dd.antes },
+      { id: 'g5', tipo: 'despesa', desc: 'Pix para a poupança', categoria: 'Transferência entre contas', valor: 999, data: dd.hj });
+    salvar(); render();
+  }, d);
+  confere((await p.textContent('.gasto-plano')).includes('1.230,00') && (await p.textContent('.gasto-plano')).includes('Passou'), 'gasto real soma as despesas dos dias da viagem (sem transferência)');
+  await p.click('[data-a=gpVer]');
+  await p.uncheck('#modal .gp-l:has-text("Aluguel de casa") input');
+  await p.fill('#gp-busca', 'airbnb');
+  await p.waitForSelector('#gp-res .gp-l:has-text("Hospedagem Airbnb")');
+  await p.click('#gp-res .gp-l:has-text("Hospedagem Airbnb") input');
+  confere(await p.evaluate(() => { const pl = db.planos.find(x => x.nome === 'Praia de moto'); return pl.gastoFora.includes('g3') && pl.gastoMais.includes('g4') && gastoReal(pl).total === 630; }),
+    'tirar um gasto que não foi da viagem e incluir um pago antes');
+  await p.click('#modal [data-a=fecharModal] >> nth=-1');
+  confere((await p.textContent('.gasto-plano')).includes('630,00') && (await p.textContent('.gasto-plano')).includes('Sobra') && (await p.textContent('.rot-dia.hoje summary')).includes('150,00'),
+    'cartão mostra previsto × gasto e o gasto de cada dia no roteiro');
+  confere(await p.evaluate(() => { const pl = db.planos.find(x => x.nome === 'Praia de moto'); return JSON.stringify(periodoPlano({ ...pl, dataFim: somaDias(hoje(), 5) })) === JSON.stringify({ ini: hoje(), fim: somaDias(hoje(), 5) }); }),
+    'data final do plano define o fim do período');
+  await ctx.close();
+}
+
 (async () => {
   await new Promise(ok => servidor.listen(0, '127.0.0.1', ok));
   const url = `http://127.0.0.1:${servidor.address().port}/`;
@@ -1555,6 +1630,7 @@ async function gruposDeCategorias(navegador, url, erros) {
     await previsaoEMetas(navegador, url, erros);
     await arrumarDados(navegador, url, erros);
     await gruposDeCategorias(navegador, url, erros);
+    await roteiroEGastoReal(navegador, url, erros);
     if (erros.length) throw new Error('Erros de JavaScript na página:\n' + erros.join('\n'));
     console.log('\nTudo certo ✅');
   } catch (e) {
