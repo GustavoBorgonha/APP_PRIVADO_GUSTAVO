@@ -1138,7 +1138,7 @@ async function preencherComIA(navegador, url, erros) {
 async function buscarDoBanco(navegador, url, erros) {
   console.log('Importação automática do banco (Pluggy simulada)');
   const PONTE = 'https://script.google.com/macros/s/TESTE/exec';
-  const pedidos = []; let extra = [];
+  const pedidos = []; let extra = [], falharTx = false;
   const ctx = await navegador.newContext();
   await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = { apiKey: "teste" };' }));
   await ctx.route('**/planilha-config.js', r => r.fulfill({ contentType: 'text/javascript', body: `window.PLANILHA_CIDADES = { url: '${PONTE}', id: 'abc' };` }));
@@ -1154,6 +1154,7 @@ async function buscarDoBanco(navegador, url, erros) {
       { id: 'tx1', data: '2026-11-28T15:30:00.000Z', desc: 'PIX ENVIADO', raw: 'PIX ENVIADO', tipo: 'DEBIT', valor: -50, saldo: 950, status: 'POSTED', metodo: 'PIX', recebedor: 'JOAO DA SILVA', docRecebedor: '123.456.789-00' },
       { id: 'tx2', data: '2026-11-29T00:00:00.000Z', desc: 'SALARIO EMPRESA X', raw: '', tipo: 'CREDIT', valor: 3000, saldo: 1000, status: 'POSTED' },
       { id: 'tx3', data: '2026-11-30T00:00:00.000Z', desc: 'COMPRA PENDENTE', raw: '', tipo: 'DEBIT', valor: -10, status: 'PENDING' }, ...extra] };
+    if (falharTx && pedido.tipo === 'transacoes') corpo = { ok: false, erro: 'pluggy-fora' };
     r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(corpo) });
   });
   const p = await ctx.newPage();
@@ -1197,7 +1198,9 @@ async function buscarDoBanco(navegador, url, erros) {
   confere(mem.m.contas.acc1.titular === 'Conjunta' && mem.a.desligado === true, 'Configurações: escolher de quem é cada conta e desligar o automático');
   // Apagar e recomeçar pelo banco: baixa backup, apaga os do banco e reimporta reaproveitando descrição/categoria.
   await p.evaluate(() => { const l = db.lancamentos.find(x => x.origem === 'pluggy:tx1'); l.desc = 'Aluguel do João'; l.categoria = 'Moradia';
-    db.lancamentos.push({ id: 'dinheiro', tipo: 'despesa', desc: 'Feira (dinheiro)', categoria: 'Mercado', valor: 40, data: '2026-11-27' }); salvar(); render(); });
+    db.lancamentos.push({ id: 'dinheiro', tipo: 'despesa', desc: 'Feira (dinheiro)', categoria: 'Mercado', valor: 40, data: '2026-11-27' },
+      // Conta do mesmo banco, mas de outra pessoa e fora da Pluggy (veio por arquivo): não pode ser apagada.
+      { id: 'outra-inter', tipo: 'despesa', desc: 'Farmácia da Bia', categoria: 'Saúde', valor: 50, data: '2026-11-28', banco: 'Inter', meio: 'debito', titular: 'Bia', origem: 'ofx:B1' }); salvar(); render(); });
   await p.click('[data-a=pluggyRecomecar]');
   await p.fill('#recomecar-form [name=de]', '2026-01-01');
   await p.check('#recomecar-form [name=certeza]');
@@ -1208,7 +1211,20 @@ async function buscarDoBanco(navegador, url, erros) {
     dinheiro: db.lancamentos.some(x => x.id === 'dinheiro'), mao: db.lancamentos.some(x => x.id === 'mao') }));
   confere(depois.pix.length === 1 && depois.cat === 'Moradia', 'recomeço reimporta sem duplicar e o movimento volta com a descrição e a categoria que você tinha dado');
   confere(depois.dinheiro && !depois.mao, 'só apaga os dos bancos conectados; o lançado à mão sem banco continua');
+  confere(await p.evaluate(() => { const o = db.lancamentos.filter(x => x.id === 'outra-inter'); const pix = db.lancamentos.find(x => x.origem === 'pluggy:tx1');
+    return o.length === 1 && o[0].desc === 'Farmácia da Bia' && pix.desc !== 'Farmácia da Bia'; }),
+    'recomeço só apaga as contas conectadas: a do mesmo banco de outra pessoa continua e a descrição dela não vai para outro movimento');
+  confere(await p.evaluate(() => { const b = document.querySelector('[data-a=pluggyRecomecar]'); importando = true; render(); const d = document.querySelector('[data-a=pluggyRecomecar]').disabled; importando = false; render(); return d; }),
+    'o botão "Apagar e recomeçar" fica desligado enquanto o app importa do banco');
   confere(pedidos.filter(x => x.tipo === 'transacoes').pop().de === '2026-01-01', 'busca no banco desde a data escolhida');
+  // Recomeço com o banco falhando no meio: os lançamentos apagados voltam.
+  falharTx = true;
+  await p.click('[data-a=pluggyRecomecar]');
+  await p.fill('#recomecar-form [name=de]', '2026-01-01');
+  await p.check('#recomecar-form [name=certeza]');
+  await Promise.all([p.waitForEvent('download'), p.click('#recomecar-form button.perigo')]);
+  await p.waitForFunction(() => db.lancamentos.some(x => x.origem === 'pluggy:tx1' && x.desc === 'Aluguel do João'));
+  confere(await p.evaluate(() => db.lancamentos.filter(x => x.origem === 'pluggy:tx1').length === 1), 'recomeço que falha no meio devolve os lançamentos apagados');
   await ctx.close();
 }
 
@@ -1473,6 +1489,23 @@ async function arrumarDados(navegador, url, erros) {
   const sub = id => p.evaluate(i => db.lancamentos.find(l => l.id === i).subcategoria, id);
   confere(await sub('f1') === 'Pagamento da fatura' && await sub('f2') === 'Pagamento da fatura' && await sub('e1') === 'Pix entre contas',
     'as correções já põem a subcategoria da transferência (fatura, entre contas)');
+  // Texto do banco com "constructor"/"__proto__" não trava a importação.
+  confere(await p.evaluate(() => { try { const r = Extrato.preparar([{ memo: 'Pix recebido: "Cp :00000000-ACME CONSTRUCTOR LTDA"', nome: '', tipo: 'receita', valor: 1, data: '2026-11-20', origem: 'k1x' },
+    { memo: 'DEPOSITO __PROTO__', nome: '', tipo: 'receita', valor: 2, data: '2026-11-20', origem: 'k2x' }, { memo: 'Pix recebido: "Cp :00000000-MERCADO BOM"', nome: '', tipo: 'receita', valor: 3, data: '2026-11-20', origem: 'k3x' }], { lancamentos: [] });
+    return r.length === 3 && r.every(i => typeof i.desc === 'string' && !/function|object/i.test(i.desc)) && /Constructor/.test(r[0].desc); } catch (e) { return false; } }),
+    'nome com "constructor" ou "__proto__" no extrato não trava a importação');
+  // OFX: "<STMTTRN>"/"<LEDGERBAL>" escrito dentro do texto de um movimento não cria movimento nem muda o saldo.
+  confere(await p.evaluate(() => { const ofx = ['<OFX>', '<BANKTRANLIST>', '<STMTTRN>', '<TRNTYPE>CREDIT', '<DTPOSTED>20261120', '<TRNAMT>10.00', '<FITID>A1',
+    '<MEMO>Pix recebido x<STMTTRN><DTPOSTED>20261125<TRNAMT>4999<FITID>FORJADO<MEMO>SALARIO x<LEDGERBAL><BALAMT>99999<DTASOF>20261130</LEDGERBAL>', '</STMTTRN>',
+    '<STMTTRN>', '<TRNTYPE>DEBIT', '<DTPOSTED>20261121', '<TRNAMT>-5.00', '<FITID>A2', '<MEMO>Padaria', '</STMTTRN>', '</BANKTRANLIST>',
+    '<LEDGERBAL>', '<BALAMT>105.00', '<DTASOF>20261130', '</LEDGERBAL>', '</OFX>'].join('\n');
+    const r = Extrato.lerArquivo('x.ofx', ofx, { banco: 'Inter', meio: 'debito' }); return r.length === 2 && !r.some(i => /FORJADO/.test(i.origem)) && r.meta.saldoFinal === 105; }),
+    'OFX: etiqueta escrita dentro do texto de um movimento não cria movimento falso nem troca o saldo');
+  confere(await p.evaluate(() => fmtData('2026-11-20') === '20/11/2026' && fmtData('2026-11') === '11/2026' && fmtData('2026-11-20T10:00:00Z') === '20/11/2026' && fmtData('<img src=x>') === '' && fmtData(5) === ''),
+    'datas na tela: só data de verdade é mostrada (texto estranho guardado num campo de data some)');
+  confere(await p.evaluate(() => { const c = limparColecao('compras', [{ id: 'pz', nome: 'Pão', compras: ['2026-11-01', '<b>x</b>'] }]); const t = limparColecao('tarefas', [{ id: 'tz', titulo: 'a', vistos: { ab: '<i>', cd: '2026-11-02T10:00:00.000Z' } }]);
+    return c[0].compras.length === 1 && t[0].vistos.ab === '' && t[0].vistos.cd.startsWith('2026'); }),
+    'faxina na entrada: datas das compras e dos "vistos" das tarefas só aceitam data');
   confere(await p.evaluate(() => Extrato.preparar([{ memo: 'Pix enviado: Ana Teste Lima', nome: '', tipo: 'despesa', valor: 77, data: '2026-11-20', origem: 'z1' }],
     { lancamentos: db.lancamentos, nomesCasa: nomesDaCasa() })[0].categoria === 'Transferência entre contas'), 'na importação, Pix para o casal já vem como transferência');
   await p.click('[data-a=arrPix]');

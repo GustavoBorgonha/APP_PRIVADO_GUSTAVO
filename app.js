@@ -98,13 +98,13 @@ const CAMPOS_NUM = new Set(['valor', 'previsto', 'pago', 'meta', 'saldoBanco', '
 const CAMPOS_CHAVE_ID = new Set(['feitos', 'vistos', 'diasRoteiro']);   // objetos cujas chaves são datas ou ids
 function limpo(v, chave, nivel = 0) {
   if (nivel > 12) return undefined;
-  if (Array.isArray(v)) return v.map(x => limpo(x, chave === 'para' ? 'id' : '', nivel + 1)).filter(x => x !== undefined);
+  if (Array.isArray(v)) return v.map(x => limpo(x, chave === 'para' ? 'id' : chave === 'compras' ? 'data' : '', nivel + 1)).filter(x => x !== undefined && !(chave === 'compras' && x === ''));
   if (v && typeof v === 'object') {
     const o = {};
     for (const k of Object.keys(v)) {
       if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
       if (CAMPOS_CHAVE_ID.has(chave) && !ID_OK.test(k)) continue;
-      const x = limpo(v[k], k, nivel + 1);
+      const x = limpo(v[k], chave === 'vistos' ? 'em' : k, nivel + 1);   // vistos: { pessoa: quando }
       if (x !== undefined) o[k] = x;
     }
     return o;
@@ -133,7 +133,9 @@ function limparColecao(c, lista) {
     .map(x => tipos && 'tipo' in x && !tipos.includes(x.tipo) ? { ...x, tipo: 'despesa' } : x);
 }
 const mesAtual = () => hoje().slice(0, 7);
-const fmtData = d => d ? d.split('-').reverse().join('/') : '';
+// Só formata o que é data de verdade (AAAA-MM-DD ou AAAA-MM): qualquer outra coisa guardada num campo de data vira '' —
+// a data vai direto para o HTML das telas, então não pode carregar texto livre.
+const fmtData = d => { const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?(?=$|T)/.exec(String(d ?? '')); return !m ? '' : m[3] ? `${m[3]}/${m[2]}/${m[1]}` : `${m[2]}/${m[1]}`; };
 const soma = (arr, f) => arr.reduce((t, x) => t + (Number(f(x)) || 0), 0);
 const NOMES_MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const nomeMes = m => { const [a, n] = m.split('-'); return `${NOMES_MES[+n - 1]} de ${a}`; };

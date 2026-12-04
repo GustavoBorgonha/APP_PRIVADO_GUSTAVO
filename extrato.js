@@ -30,14 +30,22 @@
     const campo = (bloco, tag) => { const m = bloco.match(new RegExp('<' + tag + '>([^<\\r\\n]*)', 'i')); return m ? m[1].trim() : ''; };
     const itens = [];
     // Dados gerais do extrato: agência, conta, saldo final e quando o arquivo foi gerado.
-    const bal = (txt.match(/<LEDGERBAL>([\s\S]*?)<\/LEDGERBAL>/i) || [])[1] || '';
+    // Saldo: o ÚLTIMO <LEDGERBAL> do arquivo (o do banco vem depois da lista de movimentos; um que apareça antes,
+    // dentro do texto de algum movimento, não vale).
+    const bal = ([...txt.matchAll(/<LEDGERBAL>([\s\S]*?)<\/LEDGERBAL>/gi)].pop() || [])[1] || '';
     const servidor = campo(txt, 'DTSERVER');
     itens.meta = {
       agencia: campo(txt, 'BRANCHID'), conta: campo(txt, 'ACCTID'), bancoCodigo: campo(txt, 'BANKID'),
       saldoFinal: bal ? parseFloat(campo(bal, 'BALAMT').replace(',', '.')) : null, saldoData: isoDe(campo(bal, 'DTASOF')),
       geradoEm: isoDe(servidor), geradoHora: horaDe(servidor),
     };
-    txt.split(/<STMTTRN>/i).slice(1).forEach(parte => {
+    // Movimentos: só vale um <STMTTRN> que não tenha texto de movimento antes dele na mesma linha (só etiquetas/espaços).
+    // Assim um "<STMTTRN>" escrito dentro do nome/mensagem de alguém (se o banco não escapar o "<") não cria movimento falso.
+    // Arquivo todo numa linha só (sem nenhum que passe na regra): volta ao jeito simples.
+    const aberturas = [...txt.matchAll(/<STMTTRN>/gi)].map(m => m.index);
+    const deVerdade = aberturas.filter(i => !txt.slice(txt.lastIndexOf('\n', i) + 1, i).replace(/<[^>]*>/g, '').trim());
+    const cortes = deVerdade.length ? deVerdade : aberturas;
+    cortes.map((i, k) => txt.slice(i + 9, cortes[k + 1] ?? txt.length)).forEach(parte => {
       const b = parte.split(/<\/STMTTRN>/i)[0];
       const d = campo(b, 'DTPOSTED'), v = parseFloat(campo(b, 'TRNAMT').replace(',', '.'));
       if (!/^\d{8}/.test(d) || !v) return;
@@ -128,12 +136,13 @@
 
   /* ---------- sugestões de preenchimento ---------- */
 
-  const ACENTOS = { servicos: 'serviços', credito: 'crédito', debito: 'débito', titulo: 'título', cartao: 'cartão', condominio: 'condomínio',
+  // Map (e não objeto comum): palavras como "constructor" ou "__proto__" no texto do banco não podem achar nada aqui.
+  const ACENTOS = new Map(Object.entries({ servicos: 'serviços', credito: 'crédito', debito: 'débito', titulo: 'título', cartao: 'cartão', condominio: 'condomínio',
     imobiliaria: 'imobiliária', distribuicao: 'distribuição', telecomunicacoes: 'telecomunicações', importacao: 'importação',
-    exportacao: 'exportação', salario: 'salário', farmacia: 'farmácia', transferencia: 'transferência' };
+    exportacao: 'exportação', salario: 'salário', farmacia: 'farmácia', transferencia: 'transferência' }));
   const MINUSCULAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'no', 'na', 'em', 'a', 'o']);
-  const maiuscula = p => p.charAt(0).toUpperCase() + p.slice(1);
-  const palavras = s => s.replace(/\s+/g, ' ').trim().toLowerCase().split(' ').map(p => ACENTOS[p] || p);
+  const maiuscula = p => { p = String(p ?? ''); return p.charAt(0).toUpperCase() + p.slice(1); };
+  const palavras = s => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase().split(' ').map(p => ACENTOS.get(p) || p);
   const titulo = s => palavras(s).map((p, i) => i && MINUSCULAS.has(p) ? p : maiuscula(p)).join(' ');
   const frase = s => maiuscula(palavras(s).join(' '));
 

@@ -197,7 +197,7 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   vira `TRANSF` quando há cartão conectado — as compras já entram uma a uma, senão o saldo contaria duas vezes. Configurações → "🏦 Banco (Pluggy)" (`cartaoConfigBanco`): liga/desliga e banco/titular
   de cada conta (`apg-pluggy`, por aparelho; sem nada, adivinha pelo nome da conta e pelo dono).
   **🧹 Apagar e recomeçar pelo banco** (`modalRecomecar`/`recomecarPeloBanco`, em Configurações): baixa backup, apaga os lançamentos dos
-  bancos conectados (`doBancoConectado`) ou todos, zera o `ate` das contas e chama `importarDoBanco(true, { de, antigos, sugerir })`: o mesmo
+  contas conectadas (`daContaConectada`: id da conta na Pluggy, ou mesmo banco + meio + titular — conta do mesmo banco fora da Pluggy fica) ou todos, zera o `ate` das contas e chama `importarDoBanco(true, { de, antigos, sugerir })`: o mesmo
   movimento (mesma origem, ou mesmo valor/tipo ±2 dias) volta com a descrição/categoria antigas; `sugerir` = memória feita antes de apagar.
   `itemDaPluggy`: `origem: 'pluggy:<id>'`, DEBIT/CREDIT, dia/hora em Brasília (meia-noite UTC = data sem hora), memo no formato do Inter
   ("Pix: Fulano"/loja), CPF/CNPJ no `bruto`, `saldoBanco` em BANK, `parcela`/`parcelas` ("(2/10)" na descrição), `catBanco` (categoria da
@@ -302,6 +302,11 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   avisos do `preparar`; no cartão só "pagamento recebido/on line/efetuado/da fatura"); Pix no Crédito só pelo texto do próprio banco sem
   pagador (`pixCredBanco`, cada crédito anula um Pix só, mesma conta, nunca `catManual`); `entreCasa` só em Pix/TED/DOC/transf. e com o
   nome no campo da outra parte; histórico ignora texto genérico (`textoGenerico`: "PIX ENVIADO"…) e o `ML` nunca sugere transferência.
+  **Auditoria 2 (dez/2026):** `fmtData` só mostra data de verdade (AAAA-MM-DD/AAAA-MM; o resto vira ''), e a faxina valida as datas da lista
+  `compras` do produto e os valores de `vistos` das tarefas. `ACENTOS` do extrato é um `Map` (texto com "constructor"/"__proto__" travava a
+  importação). OFX: só vale `<STMTTRN>` sem texto de movimento antes na mesma linha, e o saldo é o ÚLTIMO `<LEDGERBAL>` (o banco deveria escapar
+  "<", mas não dá para conferir). Importação do banco: "mesma conta" também compara titular e `contaPluggy`; "Apagar e recomeçar" fica
+  desligado enquanto importa, só apaga depois de falar com o banco e devolve os antigos se a importação falhar.
 - `sw.js`, `manifest.webmanifest`, `icons/` — instalação como app e uso offline.
   Ao mudar a lista de arquivos do app, atualize `ARQUIVOS` e a versão do `CACHE` em `sw.js`.
 - `tests/smoke.js` — teste no navegador (Playwright) dos modos local e nuvem (Firebase simulado).

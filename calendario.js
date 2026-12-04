@@ -268,7 +268,7 @@ function modalTarefa(t, dataInicial, pre) {
         ${(db.pessoas || []).length ? `<div class="cal-para">${pessoas().map(p => `<label class="escolha"><input type="checkbox" name="para" value="${esc(p.id)}" ${(t.para || []).includes(p.id) ? 'checked' : ''}><span><b>${esc(p.nome)}</b></span></label>`).join('')}</div>`
           : '<p class="muted small" style="margin:4px 0 0">Cadastre as pessoas no calendário para escolher para quem é.</p>'}</div>
       <label class="full">Detalhes<textarea name="obs" rows="3" placeholder="Endereço, telefone, o que levar…">${esc(t.obs || '')}</textarea></label>
-      ${!nova && (t.para || []).length ? `<p class="muted small full" style="margin:0">${(t.para || []).map(id => { const p = pessoa(id), v = (t.vistos || {})[id]; return p ? `${esc(p.nome.split(' ')[0])}: ${v ? 'viu em ' + fmtData(v.slice(0, 10)) : 'ainda não viu'}` : ''; }).filter(Boolean).join(' · ')}</p>` : ''}
+      ${!nova && (t.para || []).length ? `<p class="muted small full" style="margin:0">${(t.para || []).map(id => { const p = pessoa(id), v = (t.vistos || {})[id]; return p ? `${esc(p.nome.split(' ')[0])}: ${v ? 'viu em ' + fmtData(v) : 'ainda não viu'}` : ''; }).filter(Boolean).join(' · ')}</p>` : ''}
       <p class="muted small full" style="margin:0">No Telegram: aviso quando a tarefa é criada, lembrete na hora e outro no fim do período (ou 1 hora depois) se ninguém marcar como feito.</p>
       <div class="modal-acoes full">
         ${nova ? '' : `<button type="button" class="btn perigo" data-a="calExcluir" data-v="${esc(t.id)}" style="margin-right:auto">Excluir</button>`}

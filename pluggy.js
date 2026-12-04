@@ -82,18 +82,18 @@ function agendarImportacao() {
 // opts (recomeço): { de: 'AAAA-MM-DD' (busca todas as contas desde esse dia), antigos: lançamentos apagados (para
 // reaproveitar descrição/categoria do mesmo movimento), sugerir: memória do histórico feita ANTES de apagar }.
 async function importarDoBanco(manual, opts = {}) {
-  if (!pluggyPronta() || importando) return;
+  if (!pluggyPronta() || importando) return null;
   const antes = lerAuto();
-  if (!manual && (antes.desligado || antes.dia === hoje())) return;
+  if (!manual && (antes.desligado || antes.dia === hoje())) return null;
   importando = true;
   gravarAuto({ ...antes, dia: hoje() });   // marca já: se falhar, tenta de novo amanhã (ou no botão)
   if (manual && ['inicio', 'financas', 'extratos', 'dados'].includes(ui.aba)) renderSeguro();
-  let n = 0, ligados = 0, pulados = 0, reaproveitados = 0, pendentes = 0; const erros = [];
+  let n = 0, ligados = 0, pulados = 0, reaproveitados = 0, pendentes = 0; const erros = [], usadosAntigos = new Set();
   try {
     await carregarBancos(true);
     if (cacheBancos.erro) throw new Error(cacheBancos.erro);
     const contas = cacheBancos.contas, lote = uid(), arquivo = opts.de ? `Banco (recomeço desde ${fmtData(opts.de)})` : `Banco (automático) · ${fmtData(hoje())}`;
-    const sugerir = opts.sugerir || memoriaHistorico(), usados = new Set(), antigos = opts.antigos || [], usadosAntigos = new Set();
+    const sugerir = opts.sugerir || memoriaHistorico(), usados = new Set(), antigos = opts.antigos || [];
     const bancosCartao = contas.filter(c => c.tipo === 'CREDIT').map(c => sugestaoConta(c, contas).banco || nomeContaPl(c));
     for (const c of contas) {
       const s = sugestaoConta(c, contas);
@@ -108,15 +108,17 @@ async function importarDoBanco(manual, opts = {}) {
           // Mesmo movimento: tipo, valor e ±1 dia — e, quando o lançamento diz de que banco/meio é, o mesmo banco e meio
           // (um gasto de outra conta com o mesmo valor não pode "engolir" o movimento do banco).
           const bA = semAcentoApp(opc.banco || ''), mesmoBanco = l => { const b = semAcentoApp(l.banco); return !b || !bA || b.startsWith(bA) || bA.startsWith(b); };   // "Inter Debito" = "Inter"
-          const mesmaConta = l => mesmoBanco(l) && (!l.meio || l.meio === opc.meio);
+          const mesmaConta = l => mesmoBanco(l) && (!l.meio || l.meio === opc.meio) && (!l.titular || !opc.titular || nomeIgual(l.titular, opc.titular)) && (!l.contaPluggy || l.contaPluggy === c.id);
           const igual = l => !usados.has(l.id) && l.tipo === i.tipo && Math.abs(l.valor - i.valor) < 0.005 && Math.abs(diasEntre(l.data, i.data)) <= 1 && mesmaConta(l);
           const aMao = db.lancamentos.find(l => !l.origem && igual(l));
-          if (aMao) { usados.add(aMao.id); Object.assign(aMao, { origem: i.origem, banco: aMao.banco || opc.banco, meio: aMao.meio || opc.meio, titular: aMao.titular || opc.titular, bruto: aMao.bruto || i.bruto }); ligados++; return; }
+          if (aMao) { usados.add(aMao.id); Object.assign(aMao, { origem: i.origem, contaPluggy: aMao.contaPluggy || c.id, banco: aMao.banco || opc.banco, meio: aMao.meio || opc.meio, titular: aMao.titular || opc.titular, bruto: aMao.bruto || i.bruto }); ligados++; return; }
           const deArquivo = db.lancamentos.find(l => l.origem && !l.origem.startsWith('pluggy:') && igual(l));
           if (deArquivo) { usados.add(deArquivo.id); pulados++; return; }
           // Recomeço: o mesmo movimento que já existia (mesmo id do banco ou mesmo valor/tipo ±2 dias) volta com a sua descrição/categoria.
           const velho = antigos.find(l => !usadosAntigos.has(l.id) && l.origem === i.origem) ||
-            antigos.find(l => !usadosAntigos.has(l.id) && l.tipo === i.tipo && Math.abs(l.valor - i.valor) < 0.005 && Math.abs(diasEntre(l.data, i.data)) <= 2 && mesmaConta(l));
+            // Sem o mesmo id: só um antigo que NÃO veio da Pluggy (esse teria o próprio id), da mesma conta, mesmo valor/tipo ±2 dias.
+            antigos.find(l => !usadosAntigos.has(l.id) && !String(l.origem || '').startsWith('pluggy:') &&
+              l.tipo === i.tipo && Math.abs(l.valor - i.valor) < 0.005 && Math.abs(diasEntre(l.data, i.data)) <= 2 && mesmaConta(l));
           if (velho) {
             usadosAntigos.add(velho.id);
             Object.assign(i, { desc: velho.desc, categoria: velho.categoria, fixo: !!velho.fixo, titular: opc.titular });
@@ -161,6 +163,7 @@ async function importarDoBanco(manual, opts = {}) {
   if (manual) alert(erros.length && !n ? 'Não consegui importar: ' + erros.join(' · ')
     : `${n ? `${n} lançamento${n > 1 ? 's' : ''} novo${n > 1 ? 's' : ''} do banco.` : 'Nada novo no banco.'}${reaproveitados ? ` ${reaproveitados} com a descrição e a categoria que você já tinha dado.` : ''}${pendentes ? `\n\n${pendentes} transaç${pendentes === 1 ? 'ão ainda pendente' : 'ões ainda pendentes'} no banco: entram quando forem efetivadas.` : ''}${!n && bancoAtualizadoEm() ? `\n\nO banco foi atualizado pela Pluggy em ${bancoAtualizadoEm()}. Movimentações mais novas que isso ainda não chegaram (o Meu Pluggy atualiza 1x por dia); para adiantar, atualize a conexão no meu.pluggy.ai e toque de novo em "Atualizar do banco".` : ''}${ligados ? ` ${ligados} que você já tinha lançado foram ligados ao banco.` : ''}${pulados ? ` ${pulados} já estava${pulados > 1 ? 'm' : ''} lançado${pulados > 1 ? 's' : ''} por extrato (mesmo banco, valor e dia) e não entr${pulados > 1 ? 'aram' : 'ou'} de novo.` : ''}${erros.length ? '\n\nAlgumas contas falharam: ' + erros.join(' · ') : ''}`);
   if (['inicio', 'financas', 'extratos', 'dados'].includes(ui.aba)) renderSeguro();
+  return { erros, usadosAntigos };
 }
 const botaoPluggy = (cls = 'btn') => pluggyPronta() ? `<button class="${cls}" data-a="pluggyImportar" ${importando ? 'disabled' : ''}>${importando ? '⏳ Importando…' : '🔄 Atualizar do banco'}</button>` : '';
 // Quando a Pluggy atualizou as conexões pela última vez (a mais antiga, que é a que limita o que chega).
@@ -182,19 +185,25 @@ function statusImportacao() {
    Baixa um backup, apaga os lançamentos (só os dos bancos conectados, ou todos) e busca tudo de novo desde uma data.
    O que já existia é reaproveitado: o mesmo movimento volta com a descrição/categoria que você tinha dado, e o
    histórico (memória feita antes de apagar) sugere o resto. Lançamentos de outros bancos e feitos à mão podem ficar. */
-function bancosConectados() {
+// As contas conectadas, cada uma como o app identifica uma conta: banco + meio + titular (e o id da Pluggy).
+function contasConectadas() {
   const contas = cacheBancos?.contas || [];
-  return [...new Set(contas.map(c => sugestaoConta(c, contas).banco || nomeContaPl(c)).filter(Boolean))];
+  return contas.map(c => { const s = sugestaoConta(c, contas); return { id: c.id, banco: s.banco || nomeContaPl(c), meio: c.tipo === 'CREDIT' ? 'credito' : 'debito', titular: s.titular || '' }; });
 }
-const doBancoConectado = (l, bancos) => !!l.banco && bancos.some(b => semAcentoApp(b) === semAcentoApp(l.banco));
+const nomeIgual = (a, b) => { a = semAcentoApp(a || '').trim(); b = semAcentoApp(b || '').trim(); return !!a && !!b && (a.startsWith(b) || b.startsWith(a)); };   // "Inter Debito" = "Inter"
+// Lançamento de uma conta conectada: pelo id da conta na Pluggy, ou mesmo banco, meio E titular.
+// Conta do mesmo banco que não está na Pluggy (ex.: a do outro, importada por arquivo) fica de fora.
+const daContaConectada = (l, contas) => contas.some(c => (l.contaPluggy && l.contaPluggy === c.id) ||
+  (!l.contaPluggy && nomeIgual(l.banco, c.banco) && l.meio === c.meio && nomeIgual(l.titular, c.titular)));
+const rotuloContaCon = c => `${c.banco} (${c.meio === 'credito' ? 'cartão' : 'conta'}${c.titular ? ', ' + c.titular : ''})`;
 function modalRecomecar() {
-  const bancos = bancosConectados(), total = db.lancamentos.length, nBanco = db.lancamentos.filter(l => doBancoConectado(l, bancos)).length;
+  const contas = contasConectadas(), total = db.lancamentos.length, nBanco = db.lancamentos.filter(l => daContaConectada(l, contas)).length;
   abrirModal(`<h2>🧹 Apagar e recomeçar pelo banco</h2>
     <p class="muted" style="margin-top:-6px">Apaga os lançamentos e busca tudo de novo pela integração. Descrições e categorias que você já arrumou voltam nos mesmos movimentos.</p>
     <form class="form" data-f="modal" id="recomecar-form">
       <div class="full escolhas pluggy-contas">
-        <label class="escolha"><input type="radio" name="quais" value="banco" checked><span><b>Só os dos bancos conectados (${nBanco})</b>
-          <small>${esc(bancos.join(', ') || 'nenhum')}. Continuam os lançados à mão e os de outros bancos (${total - nBanco}).</small></span></label>
+        <label class="escolha"><input type="radio" name="quais" value="banco" checked><span><b>Só os das contas conectadas (${nBanco})</b>
+          <small>${esc(contas.map(rotuloContaCon).join(', ') || 'nenhuma')}. Continuam os lançados à mão e os de outras contas (${total - nBanco}), mesmo que sejam do mesmo banco.</small></span></label>
         <label class="escolha"><input type="radio" name="quais" value="todos"><span><b>Todos os lançamentos (${total})</b>
           <small>Inclusive os feitos à mão e os de bancos que não estão na Pluggy (esses não voltam).</small></span></label>
       </div>
@@ -207,14 +216,24 @@ function modalRecomecar() {
 }
 async function recomecarPeloBanco(quais, de) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(de || '')) return;
+  if (importando) return alert('Já há uma importação do banco em andamento. Espere terminar e tente de novo.');
+  // Só apaga depois de confirmar que a ponte e o banco estão respondendo.
+  try { await carregarBancos(true); } catch (e) { /* o erro fica em cacheBancos.erro */ }
+  if (!cacheBancos || cacheBancos.erro || !(cacheBancos.contas || []).length) return alert('Não consegui falar com o banco agora' + (cacheBancos?.erro ? ` (${cacheBancos.erro})` : '') + '. Nada foi apagado.');
   baixar(`backup-meu-controle-antes-do-recomeco-${hoje()}.json`, JSON.stringify(db, null, 2), 'application/json');
-  const bancos = bancosConectados(), sugerir = memoriaHistorico();   // memória feita antes de apagar
-  const antigos = db.lancamentos.filter(l => quais === 'todos' || doBancoConectado(l, bancos));
+  const contas = contasConectadas(), sugerir = memoriaHistorico();   // memória feita antes de apagar
+  const antigos = db.lancamentos.filter(l => quais === 'todos' || daContaConectada(l, contas));
   const ids = new Set(antigos.map(l => l.id));
   db.lancamentos = db.lancamentos.filter(l => !ids.has(l.id));
   const mem = lerMemPluggy(); Object.values(mem.contas || {}).forEach(c => { c.ate = ''; }); gravarMemPluggy(mem);
   salvar(); render();
-  await importarDoBanco(true, { de, antigos, sugerir });
+  const r = await importarDoBanco(true, { de, antigos, sugerir });
+  // Deu erro no meio: devolve os antigos que não voltaram pelo banco (melhor sobrar do que perder; "Arrumar dados" acha duplicados).
+  if (!r || r.erros.length) {
+    const origens = new Set(db.lancamentos.map(l => l.origem).filter(Boolean));
+    const volta = antigos.filter(l => !(r && r.usadosAntigos.has(l.id)) && !(l.origem && origens.has(l.origem)));
+    if (volta.length) { db.lancamentos.push(...volta); salvar(); render(); alert(`A importação não terminou direito, então ${volta.length} lançamento${volta.length > 1 ? 's' : ''} antigo${volta.length > 1 ? 's' : ''} voltou${volta.length > 1 ? 'aram' : ''} para o app. Confira em "Arrumar dados" se ficou algo repetido.`); }
+  }
 }
 
 /* ---------- Configurações: contas do banco (banco/titular de cada uma) ---------- */
@@ -228,7 +247,7 @@ function cartaoConfigBanco() {
       <span>${c.tipo === 'CREDIT' ? '💳' : '🏦'} <b>${esc(rotuloConta(c))}</b></span>
       <input data-c="pluggyConta" data-i="${esc(c.id)}" data-f="banco" value="${esc(s.banco)}" placeholder="Banco" aria-label="Banco de ${esc(nomeContaPl(c))}">
       <input data-c="pluggyConta" data-i="${esc(c.id)}" data-f="titular" value="${esc(s.titular)}" placeholder="De quem é" aria-label="Titular de ${esc(nomeContaPl(c))}"></div>`; }).join('')}</div>
-    <div class="acoes" style="margin-top:12px">${botaoPluggy()}<a class="btn" href="https://meu.pluggy.ai/connections" target="_blank" rel="noopener" title="No Meu Pluggy dá para atualizar a conexão com o banco">↗ Abrir o Meu Pluggy</a><button class="btn perigo" data-a="pluggyRecomecar">🧹 Apagar e recomeçar pelo banco</button></div>
+    <div class="acoes" style="margin-top:12px">${botaoPluggy()}<a class="btn" href="https://meu.pluggy.ai/connections" target="_blank" rel="noopener" title="No Meu Pluggy dá para atualizar a conexão com o banco">↗ Abrir o Meu Pluggy</a><button class="btn perigo" data-a="pluggyRecomecar" ${importando ? 'disabled title="Espere a importação do banco terminar"' : ''}>🧹 Apagar e recomeçar pelo banco</button></div>
     <p class="muted small" style="margin:8px 0 0">O Meu Pluggy atualiza os bancos 1x por dia (a Pluggy não deixa o app pedir antes). Movimentações de hoje podem chegar só amanhã; para adiantar, atualize a conexão no Meu Pluggy e depois toque em "🔄 Atualizar do banco". Compras pendentes entram quando forem efetivadas.</p>
   </div>`;
 }
