@@ -227,7 +227,7 @@ function modalFornecedor(c, f, pre) {
     const valores = {}, dados = {};
     (c.componentes || []).forEach((k, n) => { if (String(d['v' + n] ?? '').trim() !== '') valores[k] = Math.abs(parseValor(d['v' + n])); });
     (c.campos || []).forEach((k, n) => { if (String(d['c' + n] || '').trim()) dados[k] = String(d['c' + n]).trim(); });
-    const novoF = { nome: String(d.nome || '').trim(), status: STATUS_COT[d.status] ? d.status : 'contatar', contato: String(d.contato || '').trim(), valores, dados, nota: Number(d.nota) || 0, obs: String(d.obs || '').trim() };
+    const novoF = { nome: String(d.nome || '').trim(), status: STATUS_COT[d.status] ? d.status : 'contatar', contato: String(d.contato || '').trim(), valores, dados, nota: Math.min(5, Math.max(0, Number(d.nota) || 0)), obs: String(d.obs || '').trim() };
     if (!novoF.nome) { alert('Coloque o nome do fornecedor.'); return false; }
     const virouFechado = novoF.status === 'fechado' && f.status !== 'fechado';
     if (novo) { f = { id: 'fo-' + uid(), ...novoF }; c.fornecedores.push(f); } else Object.assign(f, novoF);

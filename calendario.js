@@ -201,7 +201,9 @@ function vCalendario() {
 // Pessoas e a ligação de cada uma com o robô do Telegram.
 function cartaoPessoas(e) {
   // Pede de novo quando a lista de pessoas muda (cada pessoa precisa do código dela para o link "Conectar").
-  if (App.modo === 'nuvem' && !estadoTg.carregando && (!estadoTg.carregado || estadoTg.para !== pessoas().map(p => p.id).join(','))) carregarTg();
+  // O código do link vale 30 minutos: passados 20, pede outro.
+  if (App.modo === 'nuvem' && !estadoTg.carregando && (!estadoTg.carregado || estadoTg.para !== pessoas().map(p => p.id).join(',')
+    || Date.now() - (estadoTg.em || 0) > 20 * 60 * 1000)) carregarTg();
   const tg = estadoTg, link = p => linkTg(p.id);
   return `<div class="card"><div class="topo secao"><h2>Pessoas e Telegram (calendário)</h2>
       <span class="acoes">${App.modo === 'nuvem' ? `<button class="link" data-a="calTg">🔄 Atualizar</button>` : ''}<button class="link" data-a="calPessoa">+ Pessoa</button></span></div>
@@ -209,7 +211,7 @@ function cartaoPessoas(e) {
     ${tg.erro ? `<p class="tri-aviso forte" style="margin:0 0 10px">⚠️ ${esc(tg.erro)}</p>` : ''}
     ${tg.bot ? `<div class="cal-pessoa cal-grupo"><span class="cal-txt"><strong>👥 Grupo do casal</strong>
         <small>${tg.grupo ? '✈️ Conectado: todos os avisos vão para o grupo' : 'Crie um grupo no Telegram com vocês dois e coloque o robô nele'}</small></span>
-        <span class="acoes">${tg.grupo ? `<button class="btn mini" data-a="calTeste" data-v="_grupo">Enviar teste</button>`
+        <span class="acoes">${tg.grupo ? `<button class="btn mini" data-a="calTeste" data-v="_grupo">Enviar teste</button><button class="btn mini" data-a="calDesligarTg" data-v="_grupo">Desconectar</button>`
           : linkTg('_grupo') ? `<a class="btn mini pri" href="${esc(linkTg('_grupo'))}" target="_blank" rel="noopener">Conectar grupo</a>` : ''}</span></div>` : ''}
     ${!(db.pessoas || []).length ? `<p class="muted small" style="margin:0 0 6px">Cadastre você e a Sara para usar o calendário.</p>` : ''}
     ${pessoas().map(p => {
@@ -217,7 +219,7 @@ function cartaoPessoas(e) {
       return `<div class="cal-pessoa"><span class="cal-txt" data-a="calPessoa" data-v="${esc(p.id)}" role="button" tabindex="0">
         <strong>${esc(p.nome)}${e && e.id === p.id ? ' <small class="muted">(você)</small>' : ''}</strong>
         <small>${App.modo !== 'nuvem' ? '' : tg.carregando && !tg.carregado ? 'Conferindo o Telegram…' : ligado ? '✈️ Telegram conectado' : tg.grupo ? '✈️ Recebe pelo grupo' : '🔕 Telegram não conectado'}${p.email ? ' · ' + esc(p.email) : ''}</small></span>
-        <span class="acoes">${ligado ? `<button class="btn mini" data-a="calTeste" data-v="${esc(p.id)}">Enviar teste</button>`
+        <span class="acoes">${ligado ? `<button class="btn mini" data-a="calTeste" data-v="${esc(p.id)}">Enviar teste</button><button class="btn mini" data-a="calDesligarTg" data-v="${esc(p.id)}">Desconectar</button>`
           : link(p) && !tg.grupo ? `<a class="btn mini pri" href="${esc(link(p))}" target="_blank" rel="noopener">Conectar</a><button class="btn mini" data-a="calCopiarTg" data-v="${esc(p.id)}">Copiar link</button>` : ''}</span></div>`;
     }).join('')}
     ${tg.bot && !tg.grupo ? `<details class="cal-ajuda" style="margin-top:10px"><summary>Como conectar o grupo</summary>
@@ -369,18 +371,18 @@ function linkTg(alvo) {
 }
 
 // Pergunta à ponte qual é o robô e quem já tocou em "Iniciar" nele.
-async function carregarTg() {
+async function carregarTg(desligar) {
   estadoTg.carregando = true;
   try {
     const ids = pessoas().map(p => p.id); estadoTg.para = ids.join(',');
-    const j = await chamarPonte({ acao: 'telegram', pessoas: ids });
+    const j = await chamarPonte({ acao: 'telegram', pessoas: ids, ...(desligar ? { desligar } : {}) });
     Object.assign(estadoTg, { bot: j.bot || '', ligados: j.ligados || [], grupo: !!j.grupo, semToken: !!j.semToken, erro: j.erroTelegram || '',
       codigos: j.codigos && typeof j.codigos === 'object' ? j.codigos : {} });
     if (estadoTg.bot && !j.codigos && !estadoTg.erro) estadoTg.erro = 'A ponte do Google está numa versão antiga: cole o Codigo.gs novo no Apps Script e publique uma nova versão para poder conectar o Telegram.';
   } catch (e) {
     estadoTg.erro = /fetch|network|load failed|abort/i.test(e.message) ? 'Sem conexão com a ponte do Google.' : e.message;
   }
-  estadoTg.carregando = false; estadoTg.carregado = true;
+  estadoTg.carregando = false; estadoTg.carregado = true; estadoTg.em = Date.now();
   if (ui.aba === 'calendario' || ui.aba === 'dados') renderSeguro();
 }
 
@@ -453,6 +455,12 @@ const acoesCalendario = {
   },
   calSouEu: v => { try { if (v) localStorage.setItem('apg-eu', v); else localStorage.removeItem('apg-eu'); } catch (e) { /* sem armazenamento */ } },
   calTg: () => { estadoTg.carregado = false; carregarTg(); },
+  // Tira a ligação do Telegram (para trocar de chat/grupo ou se alguém saiu da casa). Depois aparece "Conectar" de novo.
+  calDesligarTg: v => {
+    const nome = v === '_grupo' ? 'o grupo' : (pessoa(v) || {}).nome; if (!nome) return;
+    if (!confirm(`Desconectar ${nome} do Telegram? Os avisos param de chegar lá até conectar de novo.`)) return;
+    carregarTg(v); renderSeguro();
+  },
   calCopiarTg: async v => {
     const p = pessoa(v); const link = p && linkTg(p.id); if (!link) return;
     try { await navigator.clipboard.writeText(link); alert(`Link copiado! Mande para ${p.nome} abrir no celular e tocar em "Iniciar".`); }

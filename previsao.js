@@ -30,7 +30,7 @@ function previsaoMes() {
   const base = db.lancamentos.filter(x => entraRotina(x) && mesesBase.some(mm => x.data.startsWith(mm)));
   const doMes = db.lancamentos.filter(x => entraRotina(x) && x.data.startsWith(m));
   const mediana = xs => { const v = xs.slice().sort((p, q) => p - q), k = Math.floor(v.length / 2); return v.length % 2 ? v[k] : (v[k - 1] + v[k]) / 2; };
-  const porCat = {};
+  const porCat = Object.create(null);   // categoria "__proto__" não mexe no objeto
   base.forEach(x => { const c = porCat[x.categoria] = porCat[x.categoria] || {}; c[x.data.slice(0, 7)] = (c[x.data.slice(0, 7)] || 0) + x.valor; });
   const rotina = [], avulsas = [];
   Object.entries(porCat).forEach(([c, meses]) => {
@@ -72,7 +72,7 @@ function modalPrevisao(tipo) {
   const p = previsaoMes();
   const linhaLanc = x => `<div class="pl-linha pl-sub"><span>${esc(x.desc)}<small>${fmtData(x.data)} · ${esc(x.categoria)}</small></span><b class="${x.tipo === 'receita' ? 'pos' : ''}">${x.tipo === 'receita' ? '+' : '−'}${din(x.valor)}</b></div>`;
   const porCategoria = lista => {
-    const g = {};
+    const g = Object.create(null);
     lista.forEach(x => { const c = g[x.categoria] = g[x.categoria] || { v: 0, n: 0 }; c.v += x.valor; c.n++; });
     return Object.entries(g).sort((a, b) => b[1].v - a[1].v);
   };
@@ -172,7 +172,7 @@ function resumoSemana() {
   const gasto = (ini, fim) => db.lancamentos.filter(x => x.tipo === 'despesa' && contaNoSaldo(x) && x.categoria !== 'Cartão de crédito' && x.data >= ini && x.data <= fim);
   const semana = gasto(de, ate);
   const anteriores = [1, 2, 3, 4].map(k => soma(gasto(somaDias(de, -7 * k), somaDias(ate, -7 * k)), x => x.valor));
-  const porCat = {};
+  const porCat = Object.create(null);   // categoria "__proto__" não mexe no objeto
   semana.forEach(x => { porCat[x.categoria] = (porCat[x.categoria] || 0) + x.valor; });
   const r2 = v => Math.round(v * 100) / 100;
   return {

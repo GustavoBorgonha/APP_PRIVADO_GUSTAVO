@@ -93,23 +93,46 @@ function conferirLogin(token) {
   const previa = previaLogin(token);
   if (previa) return { ok: false, motivo: previa };
   // Limite de logins recusados pelo Firebase por hora: se alguém ficar tentando, a ponte para de perguntar.
-  const falhas = Number(cache.get('loginFalhas') || 0);
-  if (falhas >= 60) return { ok: false, motivo: 'Muitas tentativas de login recusadas na última hora. Tente de novo mais tarde.' };
+  // Quem já entrou antes (o "uid" da conta, que não é público, fica guardado depois que o Firebase confirma) tem um
+  // limite só seu: um estranho mandando logins falsos esgota o limite geral, mas não tranca quem é do app.
+  const sub = String((dadosDoLogin(token) || {}).user_id || (dadosDoLogin(token) || {}).sub || '');
+  const props = PropertiesService.getScriptProperties();
+  let conhecidos = [];
+  try { conhecidos = JSON.parse(props.getProperty('uidsVerificados') || '[]'); } catch (e) { conhecidos = []; }
+  const subOk = /^[A-Za-z0-9]{20,64}$/.test(sub);
+  const conhecido = subOk && conhecidos.indexOf(sub) >= 0;
+  const chaveFalhas = conhecido ? 'loginFalhas_' + sub : 'loginFalhas';
+  // A vaga é reservada (sob trava) ANTES de perguntar ao Firebase: pedidos ao mesmo tempo não passam do limite.
+  // Se o login for aceito, a vaga é devolvida.
+  const muda = function (delta) {
+    const trava = LockService.getScriptLock();
+    if (!trava.tryLock(10000)) return null;
+    try {
+      const n = Number(cache.get(chaveFalhas) || 0);
+      if (delta > 0 && n >= (conhecido ? 30 : 60)) return null;
+      cache.put(chaveFalhas, String(Math.max(0, n + delta)), 3600);
+      return n + delta;
+    } finally { trava.releaseLock(); }
+  };
+  if (muda(1) === null) return { ok: false, motivo: 'Muitas tentativas de login recusadas na última hora. Tente de novo mais tarde.' };
   // Uma lista só: a ponte lê o documento acesso/permitidos do Firestore COM o login de quem pediu. O Firebase
   // confere a assinatura do login e as regras (firestore.rules → autorizado()); se ele deixar ler, a pessoa está na lista.
   const r = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/projects/' + FIREBASE_PROJETO + '/databases/(default)/documents/acesso/permitidos?mask.fieldPaths=x', {
     method: 'get', headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true,
   });
   if (r.getResponseCode() !== 200) {
-    cache.put('loginFalhas', String(falhas + 1), 3600);
     const cod = r.getResponseCode();
+    // Saiu da lista: deixa de ter limite próprio.
+    if (cod === 403 && conhecido) props.setProperty('uidsVerificados', JSON.stringify(conhecidos.filter(function (u) { return u !== sub; })));
     return { ok: false, motivo: cod === 403 ? 'Este e-mail não está na lista de acesso do Firebase (acesso/permitidos), ou as regras do Firebase estão desatualizadas (cole o firestore.rules novo no console).'
       : 'O Firebase não confirmou o login (' + cod + ').' };
   }
+  muda(-1);
   const email = String((dadosDoLogin(token) || {}).email || '').toLowerCase();
   // Guarda por até 5 minutos, mas nunca além do vencimento do próprio login.
   const resta = Math.floor(Number((dadosDoLogin(token) || {}).exp || 0) - Date.now() / 1000);
   if (resta > 30) cache.put(chave, email, Math.min(300, resta - 10));
+  if (subOk && !conhecido) props.setProperty('uidsVerificados', JSON.stringify(conhecidos.concat(sub).slice(-10)));
   return { ok: true };
 }
 
@@ -195,19 +218,21 @@ function telegram(metodo, dados) {
 }
 
 // Segurança do robô: qualquer pessoa no Telegram pode mandar "/start alguma-coisa" para ele. Por isso o chat só
-// é ligado com um código de uso único que a ponte entrega ao app (só para quem fez login) e que vale 3 dias.
-// O app põe o código no link "Conectar"; um "/start" sem código válido é ignorado.
-const VALIDADE_CODIGO_TG = 3 * 24 * 3600 * 1000;
+// é ligado com um código de uso único que a ponte entrega ao app (só para quem fez login) e que vale 30 minutos.
+// O app põe o código no link "Conectar"; um "/start" sem código válido é ignorado. Só há código para quem ainda
+// não está ligado, e uma ligação existente nunca é trocada por código: para trocar, "Desconectar" no app antes.
+// Assim, quem sair da lista de acesso não consegue desviar os avisos com um código guardado.
+const VALIDADE_CODIGO_TG = 30 * 60 * 1000;
 function codigosTg() {
   const cods = JSON.parse(PropertiesService.getScriptProperties().getProperty('tgCodigos') || '{}');
   Object.keys(cods).forEach(function (c) { if (!cods[c] || cods[c].ate < Date.now()) delete cods[c]; });
   return cods;
 }
-// Um código para cada alvo (id da pessoa ou "_grupo"); reaproveita o que ainda vale por mais de 1 dia.
+// Um código para cada alvo (id da pessoa ou "_grupo"); reaproveita o que ainda vale por mais de 10 minutos.
 function codigosPara(alvos) {
   const cods = codigosTg(), saida = {};
   alvos.forEach(function (alvo) {
-    let c = Object.keys(cods).filter(function (k) { return cods[k].alvo === alvo && cods[k].ate - Date.now() > 864e5; })[0];
+    let c = Object.keys(cods).filter(function (k) { return cods[k].alvo === alvo && cods[k].ate - Date.now() > 6e5; })[0];
     if (!c) {
       c = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 40);
       cods[c] = { alvo: alvo, ate: Date.now() + VALIDADE_CODIGO_TG };
@@ -239,14 +264,19 @@ function lerTelegram() {
     const grupo = /group/.test(String(m.chat.type || ''));
     if (!pend || (pend.alvo === '_grupo') !== grupo) {
       // Responde no máximo 1 vez a cada 6 horas por chat (para ninguém gastar a cota mandando mensagens).
-      const k = 'tgNao_' + m.chat.id;
-      if (!cache.get(k)) {
-        cache.put(k, '1', 21600);
+      // E no máximo 20 respostas dessas por hora no total (muitos chats diferentes não gastam a cota).
+      const k = 'tgNao_' + m.chat.id, total = Number(cache.get('tgNaoTotal') || 0);
+      if (!cache.get(k) && total < 20) {
+        cache.put(k, '1', 21600); cache.put('tgNaoTotal', String(total + 1), 3600);
         telegram('sendMessage', { chat_id: m.chat.id, text: 'Este link não vale (vencido, já usado ou de outra pessoa). Gere um novo no app: Configurações → Pessoas e Telegram → Conectar.' });
       }
       return;
     }
     delete cods[cod];
+    if (chats[pend.alvo] && chats[pend.alvo] !== m.chat.id) {
+      telegram('sendMessage', { chat_id: m.chat.id, text: 'Já existe um chat ligado para isso. Desconecte no app primeiro (Configurações → Pessoas e Telegram).' });
+      return;
+    }
     if (pend.alvo === '_grupo') {
       chats._grupo = m.chat.id;
       telegram('sendMessage', { chat_id: m.chat.id, text: '🐼 Oi, casal! A partir de agora os avisos do calendário do Meu Controle chegam neste grupo. Voltem ao app e toquem em 🔄 Atualizar.' });
@@ -263,6 +293,8 @@ function lerTelegram() {
 
 function estadoTelegram(pedido) {
   if (!temToken()) return { ok: true, semToken: true, ligados: [] };
+  const trava = LockService.getScriptLock();
+  trava.waitLock(20000);
   try {
     const props = PropertiesService.getScriptProperties();
     let bot = props.getProperty('tgBot');
@@ -279,11 +311,19 @@ function estadoTelegram(pedido) {
       Object.keys(chats).forEach(function (k) { if (k !== '_grupo' && ids.indexOf(k) < 0) { delete chats[k]; mudou = true; } });
       if (mudou) PropertiesService.getScriptProperties().setProperty('tgChats', JSON.stringify(chats));
     }
+    // "Desconectar" no app: tira a ligação e invalida todos os códigos pendentes.
+    const desligar = pedido && typeof pedido.desligar === 'string' ? pedido.desligar : '';
+    if (desligar && (desligar === '_grupo' || ids.indexOf(desligar) >= 0)) {
+      delete chats[desligar];
+      props.setProperty('tgChats', JSON.stringify(chats));
+      props.deleteProperty('tgCodigos');
+    }
+    const livres = ids.filter(function (k) { return !chats[k]; }).concat(chats._grupo ? [] : ['_grupo']);
     return { ok: true, bot: bot, ligados: Object.keys(chats).filter(function (k) { return k !== '_grupo'; }), grupo: !!chats._grupo,
-      codigos: codigosPara(ids.concat(['_grupo'])) };
+      codigos: codigosPara(livres) };
   } catch (e) {
     return { ok: true, ligados: [], erroTelegram: String((e && e.message) || e) };
-  }
+  } finally { trava.releaseLock(); }
 }
 
 function receberTarefas(pedido) {
@@ -508,7 +548,9 @@ function mandar(chat, texto) {
 function testeAviso(p) {
   if (!temToken()) return { ok: true, enviado: false, resposta: 'Falta colocar o token do robô em TELEGRAM_TOKEN.' };
   let chats = {};
-  try { chats = lerTelegram(); } catch (e) { return { ok: true, enviado: false, resposta: String(e.message || e) }; }
+  const trava = LockService.getScriptLock();
+  try { trava.waitLock(20000); chats = lerTelegram(); } catch (e) { return { ok: true, enviado: false, resposta: String(e.message || e) }; }
+  finally { try { trava.releaseLock(); } catch (e) { /* sem trava */ } }
   if (p.id === '_grupo') {
     if (!chats._grupo) return { ok: true, enviado: false, resposta: 'O robô ainda não foi colocado no grupo.' };
     const rg = mandar(chats._grupo, '🐼 Oi, casal! Os avisos do calendário do Meu Controle estão funcionando neste grupo. ✅');

@@ -204,7 +204,10 @@
       const desc = antigo ? antigo.desc : descricao(it);
       const regras = it.tipo === 'receita' ? REGRAS_RECEITA : REGRAS_DESPESA;
       // Nome de um de vocês (primeiro + último nome) no movimento: Pix entre as suas contas ou entre o casal = transferência.
-      const proprio = casa.some(n => n.every(p => palavra(texto, p)));
+      // Só em Pix/TED/DOC/transferência e só no nome da outra parte (não no nome de uma loja ou no texto todo).
+      const ehTransfOp = /(^|[^a-z0-9])(pix|ted|doc)($|[^a-z0-9])|transf/.test(semAcento(`${it.memo} ${it.nome}`));
+      const contraparte = semAcento(it.nome || it.memo || '');
+      const proprio = ehTransfOp && casa.some(n => n.every(p => palavra(contraparte, p)));
       const op = operacao(`${it.memo} ${it.nome}`);
       const categoria = (antigo && antigo.categoria) || (proprio || RE_TRANSF.test(texto) ? TRANSF : '') || conhecidas.get(semAcento(it.categoriaArquivo)) || aprendido.get(semAcento(desc)) || (regras.find(([re]) => re.test(texto)) || [])[1] || (op && op.categoria) || 'Outros';
       const avisos = [];

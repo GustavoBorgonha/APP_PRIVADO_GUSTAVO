@@ -24,13 +24,19 @@ const Cid = {
 try {
   const c = JSON.parse(localStorage.getItem(CHAVE_CID));
   if (c && Array.isArray(c.lista)) { Cid.lista = c.lista; Cid.em = c.em || 0; }
-  Cid.pend = JSON.parse(localStorage.getItem(CHAVE_CID_PEND)) || {};
+  // Fila com dono: { dono: e-mail de quem fez as alterações, itens }. Formato antigo (só os itens) fica sem dono.
+  const p = JSON.parse(localStorage.getItem(CHAVE_CID_PEND)) || {};
+  const novo = p && typeof p.itens === 'object' && p.itens && typeof p.dono === 'string';
+  Cid.pend = novo ? p.itens : p; Cid.donoPend = novo ? p.dono : '';
 } catch (e) { /* sem armazenamento */ }
 
 function guardarCidades() {
   try {
     localStorage.setItem(CHAVE_CID, JSON.stringify({ lista: Cid.lista, em: Cid.em }));
-    localStorage.setItem(CHAVE_CID_PEND, JSON.stringify(Cid.pend));
+    if (qtdPendCid()) {
+      if (!Cid.donoPend) Cid.donoPend = String(App.usuario?.email || '').toLowerCase();
+      localStorage.setItem(CHAVE_CID_PEND, JSON.stringify({ dono: Cid.donoPend, itens: Cid.pend }));
+    } else { Cid.donoPend = ''; localStorage.removeItem(CHAVE_CID_PEND); }
   } catch (e) { /* sem armazenamento */ }
 }
 const cfgCidades = () => window.PLANILHA_CIDADES || {};
@@ -65,7 +71,16 @@ async function sincronizarCidades() {
   Cid.sincronizando = true;
   statusCidades('sincronizando');
   atualizarTelaCidades();
-  const mud = Object.entries(Cid.pend).map(([m, x]) => ({ municipio: m, visitei: !!x.v, data: x.d || '', obs: x.o || '' }));
+  // Alterações guardadas por outra conta (ou de antes do login) só vão para a planilha se esta pessoa concordar.
+  const eu = String(App.usuario?.email || '').toLowerCase();
+  let podeEnviar = !qtdPendCid() || Cid.donoPend === eu;
+  if (!podeEnviar) {
+    App.recusados = App.recusados || {};
+    if (App.recusados.cidades === undefined) App.recusados.cidades = confirm(`Há ${qtdPendCid()} alteração(ões) de cidades guardada(s) só neste aparelho, de outra conta ou de antes do login. Enviar para a planilha com a sua conta?`);
+    podeEnviar = App.recusados.cidades;
+    if (podeEnviar) { Cid.donoPend = eu; guardarCidades(); }
+  }
+  const mud = !podeEnviar ? [] : Object.entries(Cid.pend).map(([m, x]) => ({ municipio: m, visitei: !!x.v, data: x.d || '', obs: x.o || '' }));
   try {
     const token = await App.idToken();
     const ctrl = new AbortController(), tempo = setTimeout(() => ctrl.abort(), 25000);
@@ -169,7 +184,8 @@ function cartaoCidades() {
    A biblioteca só é baixada quando a tela de cidades abre. O mapa é criado uma vez e
    reaproveitado entre um redesenho e outro (não perde o zoom nem pisca). Sem internet
    para baixar o mapa, cai no mapa simples de pontos (mapaCidades). */
-const LEAFLET = 'https://unpkg.com/leaflet@1.9.4/dist/';
+// Leaflet 1.9.4 guardado dentro do app (vendor/leaflet, igual ao do unpkg — o SRI abaixo confere).
+const LEAFLET = 'vendor/leaflet/';
 let promessaLeaflet = null;
 function carregarLeaflet() {
   if (window.L && window.L.map) return Promise.resolve(window.L);

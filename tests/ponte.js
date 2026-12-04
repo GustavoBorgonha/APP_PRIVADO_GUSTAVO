@@ -6,7 +6,7 @@ const props = {}, cache = {}, fetches = [], enviados = []; let updates = [];
 const ctx = {
   PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; }, setProperties: o => Object.assign(props, o), getProperties: () => ({ ...props }), getKeys: () => Object.keys(props) }) },
   CacheService: { getScriptCache: () => ({ get: k => cache[k] ?? null, put: (k, v) => { cache[k] = v; } }) },
-  LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+  LockService: { getScriptLock: () => ({ waitLock() {}, tryLock() { return true; }, releaseLock() {} }) },
   Utilities: { getUuid: () => crypto.randomUUID(), base64Decode: b => [...Buffer.from(b, 'base64')], newBlob: a => ({ getDataAsString: () => Buffer.from(a).toString('utf8') }),
     computeDigest: (_, t) => [...crypto.createHash('sha256').update(t).digest()], base64EncodeWebSafe: a => Buffer.from(a).toString('base64url'), DigestAlgorithm: {},
     formatDate: () => '2026-12-03' },
@@ -36,9 +36,22 @@ ok(ctx.conferirLogin(jwt(bom, 'assinado')).ok === true && fetches.length === n +
 const fora = ctx.conferirLogin(jwt({ ...bom, email: 'estranho@exemplo.com' }, 'assinado'));
 ok(!fora.ok && /lista de acesso/.test(fora.motivo), 'e-mail fora da lista do Firebase é recusado');
 ok(!ctx.conferirLogin(jwt(bom, 'falsificado')).ok, 'login com assinatura falsa é recusado pelo Firebase');
+const uid = 'UidDoCasalDeTeste0000000001';
+ok(ctx.conferirLogin(jwt({ ...bom, sub: uid, user_id: uid }, 'assinado')).ok === true, 'login com uid confirmado pelo Firebase passa (uid fica guardado)');
 n = fetches.length;
 for (let i = 0; i < 70; i++) ctx.conferirLogin(jwt({ ...bom, nonce: i }));
 ok(fetches.length === n + 58, 'depois de 60 recusas na hora, para de perguntar ao Firebase (' + (fetches.length - n) + ')');
+ok(ctx.conferirLogin(jwt({ ...bom, sub: uid, user_id: uid, nonce: 'depois' }, 'assinado')).ok === true, 'logins falsos de estranhos não trancam quem já entrou antes (limite separado por uid)');
+ok(!ctx.conferirLogin(jwt({ ...bom, nonce: 'novo' }, 'assinado')).ok, 'login sem uid conhecido continua barrado depois das 60 recusas');
+// Pedidos ao mesmo tempo: a vaga é reservada antes de perguntar ao Firebase (o contador sobe antes da consulta).
+Object.keys(cache).filter(k => k.startsWith('loginFalhas')).forEach(k => delete cache[k]);
+let noMeio = -1; const buscar = ctx.UrlFetchApp.fetch;
+ctx.UrlFetchApp.fetch = (u, o) => { if (u.includes('firestore') && noMeio < 0) noMeio = Number(cache.loginFalhas || 0); return buscar(u, o); };
+ctx.conferirLogin(jwt({ ...bom, nonce: 'corrida' }));
+ctx.UrlFetchApp.fetch = buscar;
+ok(noMeio === 1, 'contador de recusas sobe antes da consulta ao Firebase (pedidos simultâneos não passam do limite)');
+const antes = Number(cache.loginFalhas || 0); ctx.conferirLogin(jwt({ ...bom, nonce: 'aceito' }, 'assinado'));
+ok(Number(cache.loginFalhas || 0) === antes, 'login aceito devolve a vaga reservada');
 
 // Telegram
 props.tgChats = JSON.stringify({ p1: 111, lixo: 555 });
@@ -57,6 +70,16 @@ ok(chats._grupo === -100 && chats.p2 === 222, 'com o código certo, o grupo e a 
 updates = [msg(777, 'private', '/start ' + est.codigos.p2, 7), msg(-200, 'group', '/start ' + est.codigos._grupo, 8)];
 chats = ctx.lerTelegram();
 ok(chats._grupo === -100 && chats.p2 === 222, 'código já usado não vale de novo');
+const est2 = vm.runInContext('estadoTelegram({ pessoas: ["p1", "p2"] })', ctx);
+ok(est2.codigos && !est2.codigos.p1 && !est2.codigos.p2 && !est2.codigos._grupo, 'quem já está ligado não recebe código novo');
+props.tgCodigos = JSON.stringify({ ['b'.repeat(40)]: { alvo: 'p2', ate: Date.now() + 6e5 } });
+updates = [msg(888, 'private', '/start ' + 'b'.repeat(40), 9)];
+chats = ctx.lerTelegram();
+ok(chats.p2 === 222 && enviados.some(e => e.chat_id === 888 && /Desconecte/.test(e.text)), 'código guardado não troca uma ligação que já existe (precisa desconectar no app)');
+const est3 = vm.runInContext('estadoTelegram({ pessoas: ["p1", "p2"], desligar: "p2" })', ctx);
+ok(!JSON.parse(props.tgChats).p2 && /^[a-f0-9]{40}$/.test(est3.codigos.p2) && !est3.ligados.includes('p2'), '"Desconectar" tira a ligação e só então entrega um código novo');
+const cods = JSON.parse(props.tgCodigos);
+ok(Object.values(cods).every(c => c.ate - Date.now() <= 30 * 60 * 1000), 'código do Telegram vale no máximo 30 minutos');
 props.tgChats = JSON.stringify({ p1: 111, x: 999 });
 vm.runInContext("guardarGrande('tarefas', { pessoas: [{ id: 'p1', nome: 'A' }], tarefas: [] })", ctx);
 ok(JSON.stringify(vm.runInContext('destinosCasa(' + props.tgChats + ')', ctx)) === '[111]', 'resumo e aviso do banco vão só para pessoas cadastradas');

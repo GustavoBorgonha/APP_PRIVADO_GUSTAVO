@@ -121,10 +121,16 @@ function limpo(v, chave, nivel = 0) {
   return undefined;
 }
 // Uma coleção: só registros com id válido (nada de apagar lançamento por outro motivo: campos ruins só ficam vazios).
+// "tipo" só pode ser um dos valores do app (as telas usam o tipo como classe CSS).
+const TIPOS_MOV = ['despesa', 'receita'];
+const TIPOS_OK = { lancamentos: TIPOS_MOV, agendados: TIPOS_MOV, triagem: TIPOS_MOV, categorias: TIPOS_MOV.concat('ambos') };
+const tipoMov = t => t === 'receita' ? 'receita' : 'despesa';
 function limparColecao(c, lista) {
   if (!Array.isArray(lista)) return [];
+  const tipos = Object.hasOwn(TIPOS_OK, c) ? TIPOS_OK[c] : null;
   return lista.map(x => limpo(x, '')).filter(x => x && typeof x === 'object' && !Array.isArray(x) && ID_OK.test(x.id || ''))
-    .map(x => c === 'lancamentos' && typeof x.data !== 'string' ? { ...x, data: '' } : x);
+    .map(x => c === 'lancamentos' && typeof x.data !== 'string' ? { ...x, data: '' } : x)
+    .map(x => tipos && 'tipo' in x && !tipos.includes(x.tipo) ? { ...x, tipo: 'despesa' } : x);
 }
 const mesAtual = () => hoje().slice(0, 7);
 const fmtData = d => d ? d.split('-').reverse().join('/') : '';
@@ -137,11 +143,11 @@ const reagir = (humor, ...falas) => Panda.reagir(humor, Panda.sorteiaFala(falas)
 const mesDesloc = (m, d) => { const [a, n] = m.split('-').map(Number); const x = new Date(a, n - 1 + d, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; };
 
 function parseValor(s) {
-  if (typeof s === 'number') return s;
+  if (typeof s === 'number') return Number.isFinite(s) ? s : 0;
   s = String(s ?? '').trim().replace(/R\$|\s/g, '');
   if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
   const n = parseFloat(s);
-  return isNaN(n) ? 0 : n;
+  return Number.isFinite(n) ? n : 0;
 }
 function parseData(s) {
   s = String(s ?? '').trim();
@@ -380,7 +386,7 @@ function cardPlano(p) {
 // Uma linha do extrato (estilo app de banco): ícone, descrição, categoria e valor.
 function itemExtrato(x, opc = {}) {
   return `<div class="mov" data-a="editarLanc" data-v="${x.id}" role="button" tabindex="0" title="Editar">
-    <span class="mov-ic ${x.tipo}">${iconeCat(x.categoria, x.tipo)}</span>
+    <span class="mov-ic ${tipoMov(x.tipo)}">${iconeCat(x.categoria, x.tipo)}</span>
     <span class="mov-txt"><strong>${esc(x.desc)}${x.fixo ? ' <span class="fixo" title="Lançamento fixo">🔁</span>' : ''}</strong>
       <small>${esc(nomeCatSub(x))}${opc.data ? ' · ' + fmtData(x.data).slice(0, 5) : ''}${x.cidade ? ' · 📍 ' + esc(x.cidade) : ''}${rotuloOrigem(x) ? ' · ' + esc(rotuloOrigem(x)) : ''}</small></span>
     <span class="mov-val ${ehTransf(x) ? 'transf' : x.tipo === 'receita' ? 'pos' : ''}" ${ehTransf(x) ? 'title="Transferência: não entra no saldo"' : ''}>${x.tipo === 'receita' ? '+' : '−'} ${din(x.valor)}</span>
@@ -602,7 +608,7 @@ function cartaoTriagem(i) {
   const campo = (f, extra) => `data-c="tri" data-i="${i.id}" data-f="${f}" ${extra || ''}`;
   return `<div class="card tri">
     <div class="tri-topo">
-      <span class="mov-ic ${i.tipo}">${iconeCat(i.categoria, i.tipo)}</span>
+      <span class="mov-ic ${tipoMov(i.tipo)}">${iconeCat(i.categoria, i.tipo)}</span>
       <div class="tri-orig"><small>${i.contaRot ? esc(i.contaRot) + ' · ' : 'No extrato · '}${fmtData(i.data)}${i.hora ? ' · ' + esc(i.hora) : ''}</small><span>${esc(i.bruto)}</span>${linhaDetalhes(i)}</div>
       <strong class="tri-valor ${i.tipo === 'receita' ? 'pos' : ''}">${i.tipo === 'receita' ? '+' : '−'} ${din(i.valor)}</strong>
     </div>
@@ -691,10 +697,16 @@ const chaveMov = s => semAcentoApp(s).replace(/^(pix( enviado| recebido)?|ted|do
   .replace(/["'*#]/g, ' ').replace(/\b[\d.\/-]+\b/g, ' ').replace(/\s+/g, ' ').trim();
 // Início do nome do estabelecimento (2 primeiras palavras que importam): casa "Uber do Brasil" com "Uber do Brasil Tecnologia".
 const inicioMov = s => { const p = chaveMov(s).split(' ').filter(w => w.length > 2 && !['dos', 'das', 'com', 'para'].includes(w)); return p.length >= 2 ? p.slice(0, 2).join(' ') : p[0] && p[0].length >= 4 ? p[0] : ''; };
+// Texto que não identifica ninguém ("PIX ENVIADO", "Compra no débito"…): não serve de chave para copiar descrição/categoria,
+// senão um Pix para um estranho herdaria o nome e a categoria (ex.: transferência) de um Pix antigo para outra pessoa.
+const PALAVRAS_OPERACAO = new Set(['pix', 'ted', 'doc', 'enviado', 'enviada', 'recebido', 'recebida', 'pagamento', 'pagto', 'pgto', 'compra', 'debito',
+  'credito', 'transferencia', 'transf', 'saque', 'deposito', 'boleto', 'para', 'de', 'da', 'do', 'no', 'na', 'em', 'conta', 'cartao']);
+const textoGenerico = s => !chaveMov(s).split(' ').some(w => w && !PALAVRAS_OPERACAO.has(w));
 function memoriaHistorico(filtro = () => true) {
   const porBruto = new Map(), porDesc = new Map(), porChave = new Map(), porInicio = new Map();
   const somar = (m, chave, tipo, valor) => {
     if (!chave) return;
+    if (textoGenerico(chave)) return;
     const k = tipo + '|' + chave, c = m.get(k) || new Map();
     c.set(valor, (c.get(valor) || 0) + 1); m.set(k, c);
   };
@@ -709,14 +721,15 @@ function memoriaHistorico(filtro = () => true) {
     }
   });
   const maisUsada = c => c ? [...c].sort((a, b) => b[1] - a[1])[0][0] : null;
+  const busca = (m, chave, tipo) => textoGenerico(chave) ? null : maisUsada(m.get(tipo + '|' + chave));
   return i => {
     // 1º: o mesmo texto do banco já foi lançado antes → mesma descrição e categoria.
-    const igual = maisUsada(porBruto.get(i.tipo + '|' + semAcentoApp(i.bruto)));
+    const igual = !textoGenerico(i.bruto || '') && maisUsada(porBruto.get(i.tipo + '|' + semAcentoApp(i.bruto)));
     if (igual) { const [desc, categoria, subcategoria] = JSON.parse(igual); return { desc, categoria, ...(subcategoria ? { subcategoria } : {}) }; }
     // 2º: mesma descrição ou mesmo estabelecimento → categoria mais usada nele.
-    const categoria = maisUsada(porDesc.get(i.tipo + '|' + semAcentoApp(i.desc)))
-      || maisUsada(porChave.get(i.tipo + '|' + chaveMov(i.desc))) || maisUsada(porChave.get(i.tipo + '|' + chaveMov(i.bruto)))
-      || maisUsada(porInicio.get(i.tipo + '|' + inicioMov(i.desc))) || maisUsada(porInicio.get(i.tipo + '|' + inicioMov(i.bruto)));
+    const categoria = busca(porDesc, semAcentoApp(i.desc), i.tipo)
+      || busca(porChave, chaveMov(i.desc), i.tipo) || busca(porChave, chaveMov(i.bruto), i.tipo)
+      || busca(porInicio, inicioMov(i.desc), i.tipo) || busca(porInicio, inicioMov(i.bruto), i.tipo);
     return categoria ? { categoria } : null;
   };
 }
@@ -808,14 +821,14 @@ function vTriagem() {
     ${dup.length ? `<details class="card tri-feitos tri-dups"><summary>Já importados antes — ficaram de fora (${dup.length})</summary>
       <p class="muted small" style="margin:0 0 6px">Estes movimentos já estão nas suas finanças, então não entram de novo.</p>
       ${dup.map(i => `<div class="mov tri-feito">
-        <span class="mov-ic ${i.tipo}">✅</span>
+        <span class="mov-ic ${tipoMov(i.tipo)}">✅</span>
         <span class="mov-txt"><strong>${esc(i.desc)}</strong><small>${fmtData(i.data)} · já lançado</small></span>
         <span class="mov-val ${i.tipo === 'receita' ? 'pos' : ''}">${i.tipo === 'receita' ? '+' : '−'} ${din(i.valor)}</span>
         <button class="btn mini" data-a="triForcar" data-v="${i.id}">Lançar mesmo assim</button></div>`).join('')}
     </details>` : ''}
     ${ok.length + ign.length ? `<details class="card tri-feitos tri-revisados" ${pend.length ? '' : 'open'}><summary>Já revisados (${ok.length + ign.length})</summary>
-      ${[...ok, ...ign].map(i => `<div class="mov tri-feito ${i.estado}">
-        <span class="mov-ic ${i.tipo}">${i.estado === 'ok' ? iconeCat(i.categoria, i.tipo) : '🚫'}</span>
+      ${[...ok, ...ign].map(i => `<div class="mov tri-feito ${esc(i.estado)}">
+        <span class="mov-ic ${tipoMov(i.tipo)}">${i.estado === 'ok' ? iconeCat(i.categoria, i.tipo) : '🚫'}</span>
         <span class="mov-txt"><strong>${esc(i.desc)}</strong><small>${i.estado === 'ok' ? esc(i.categoria) : 'Ignorado'} · ${fmtData(i.data)}</small></span>
         <span class="mov-val ${i.tipo === 'receita' ? 'pos' : ''}">${i.tipo === 'receita' ? '+' : '−'} ${din(i.valor)}</span>
         <button class="btn mini" data-a="triDesfazer" data-v="${i.id}">Desfazer</button></div>`).join('')}
@@ -1303,7 +1316,7 @@ function modalCategoria(c, nomeInicial) {
       <div class="full cat-previa"><span class="cat-ic grande" id="cat-prev">${c.img ? `<img class="cat-img" src="${esc(c.img)}" alt="">` : esc(c.emoji || '🏷️')}</span>
         <div><b id="cat-prev-nome">${esc(c.nome) || 'Nome da categoria'}</b><small class="muted">Assim ela aparece no extrato</small></div></div>
       <label class="full">Nome<input name="nome" required maxlength="40" value="${esc(c.nome)}" ${fixa ? 'readonly' : ''} placeholder="Ex.: Pets, Farmácia, Presentes" autocomplete="off"></label>
-      ${fixa ? `<p class="muted small full" style="margin:-6px 0 0">Esta categoria é usada pelo app: dá para trocar só o ícone.</p><input type="hidden" name="tipo" value="${c.tipo}">` : ''}
+      ${fixa ? `<p class="muted small full" style="margin:-6px 0 0">Esta categoria é usada pelo app: dá para trocar só o ícone.</p><input type="hidden" name="tipo" value="${esc(c.tipo)}">` : ''}
       <div class="full"><span class="rotulo">Serve para</span>
         <div class="escolhas tres">${tipoOp('despesa', '↓ Despesa')}${tipoOp('receita', '↑ Receita')}${tipoOp('ambos', '↕ As duas')}</div></div>
       <div class="full"><span class="rotulo">Subcategorias <small class="muted">(ex.: em Comida → Mercado, Delivery, Comer fora)</small></span>
@@ -1532,7 +1545,12 @@ function modalColarPlano() {
 /* ---------- CSV ---------- */
 // Texto que começa com = + - @ (e não é um número) vira fórmula ao abrir no Excel/Sheets: ganha um ' na frente.
 function semFormula(v) { v = String(v ?? ''); return /^[=+\-@\t\r]/.test(v) && !/^-?\d[\d.,]*$/.test(v) ? "'" + v : v; }
-function csvCampo(v) { v = semFormula(v); return /[;"\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }
+// Se a planilha for aberta com vírgula como separador (Sheets, Excel em inglês), cada vírgula começa uma célula nova:
+// um texto como "loja,=HIPERLINK(...)" viraria fórmula. Por isso o que vem depois de uma vírgula também ganha o '.
+function csvCampo(v) {
+  v = semFormula(v).split(',').map((p, i) => i && /^\s*[=+\-@\t\r]/.test(p) && !/^\s*-?\d[\d.%]*\s*$/.test(p) ? p.replace(/^(\s*)/, "$1'") : p).join(',');
+  return /[;"\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+}
 function exportarCSV() {
   const linhas = [['Data', 'Tipo', 'Descrição', 'Categoria', 'Subcategoria', 'Classificação', 'Valor', 'Fixo', 'Banco', 'Meio', 'Titular']];
   db.lancamentos.slice().sort((a, b) => a.data.localeCompare(b.data)).forEach(l =>
@@ -1742,9 +1760,14 @@ ${usados.length === 1 ? 'O lançamento que usa' : `Os ${usados.length} lançamen
   // Também apaga a conversa do chat, a cópia dos bancos (Pluggy) e a lista de cidades guardadas neste aparelho.
   // App.saindo: pedidos ao banco/IA que terminarem depois disso não gravam mais nada no aparelho.
   sair: () => {
+    // "Sair" apaga deste aparelho tudo o que o app guardou: avisa se há algo que ainda não chegou à nuvem/planilha.
+    const soAqui = [];
+    if (typeof qtdPendCid === 'function' && qtdPendCid()) soAqui.push(`${qtdPendCid()} alteração(ões) de cidades`);
+    Object.keys(EXTRAS).forEach(c => { if (App.semNuvem?.[c] && (db[c] || []).length) soAqui.push(c); });
+    if (soAqui.length && !confirm(`Ainda há dados só neste aparelho (${soAqui.join(', ')}). Se sair agora, eles se perdem. Sair mesmo assim?`)) return;
     App.saindo = true;
     ui.triagem = null; ui.naTriagem = false; triagemGuardada = '';
-    ['apg-chat', 'apg-pluggy-cache', 'apg-pluggy-auto', 'apg-cidades', 'apg-avisos-env']
+    ['apg-chat', 'apg-pluggy-cache', 'apg-pluggy-auto', 'apg-cidades', 'apg-cidades-pend', 'apg-avisos-env']
       .concat([CHAVE_TRIAGEM]).forEach(k => { try { localStorage.removeItem(k); } catch (e) { /* sem armazenamento */ } });
     if (typeof Chat !== 'undefined') Chat.msgs = [];
     return Promise.resolve(App.sair?.());

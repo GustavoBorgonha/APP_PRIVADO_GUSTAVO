@@ -51,7 +51,7 @@ function cartaoRevisao(l) {
   const campo = f => `data-c="rev" data-i="${esc(l.id)}" data-f="${f}"`;
   return `<div class="card tri rev">
     <div class="tri-topo">
-      <span class="mov-ic ${l.tipo}">${iconeCat(e.categoria || sug || l.categoria, l.tipo)}</span>
+      <span class="mov-ic ${tipoMov(l.tipo)}">${iconeCat(e.categoria || sug || l.categoria, l.tipo)}</span>
       <div class="tri-orig"><small>${fmtData(l.data)}${l.hora ? ' · ' + esc(l.hora) : ''}${rotuloOrigem(l) ? ' · ' + esc(rotuloOrigem(l)) : ''}</small>
         <span>${esc(l.bruto || l.desc)}</span>${linhaDetalhes(l)}</div>
       <strong class="tri-valor ${l.tipo === 'receita' ? 'pos' : ''}">${l.tipo === 'receita' ? '+' : '−'} ${din(l.valor)}</strong>
@@ -291,7 +291,7 @@ function vContas() {
   noPeriodo.slice().reverse().forEach(x => { const d = dias[dias.length - 1]; if (d && d.data === x.l.data) d.itens.push(x); else dias.push({ data: x.l.data, itens: [x] }); });
   const [ano, mes] = ui.mes.split('-');
   const linha = ({ l, saldo, confere }) => `<div class="mov" data-a="editarLanc" data-v="${l.id}" role="button" tabindex="0" title="Editar">
-      <span class="mov-ic ${l.tipo}">${iconeCat(l.categoria, l.tipo)}</span>
+      <span class="mov-ic ${tipoMov(l.tipo)}">${iconeCat(l.categoria, l.tipo)}</span>
       <span class="mov-txt"><strong>${esc(l.desc)}</strong><small>${esc(l.categoria)}${l.hora ? ' · ' + esc(l.hora) : ''}</small>${linhaDetalhes(l)}</span>
       <span class="cc-dir"><span class="mov-val ${ehTransf(l) ? 'transf' : l.tipo === 'receita' ? 'pos' : ''}">${l.tipo === 'receita' ? '+' : '−'} ${din(l.valor)}</span>
         <small class="cc-saldo ${saldo < 0 ? 'neg' : ''}">saldo ${din(saldo)}${confere === true ? ' <span title="Igual ao saldo informado pelo banco">✓</span>' : ''}</small>

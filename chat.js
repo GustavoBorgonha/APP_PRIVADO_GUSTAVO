@@ -78,7 +78,7 @@ function resumoParaIA() {
   }).join('; '));
   [mesAtual(), mesDesloc(mesAtual(), -1), mesDesloc(mesAtual(), -2)].forEach(m => {
     ['despesa', 'receita'].forEach(tipo => {
-      const por = {};
+      const por = Object.create(null);
       valem.filter(x => x.tipo === tipo && x.data.startsWith(m)).forEach(x => { const c = por[x.categoria] = por[x.categoria] || [0, 0]; c[0] += x.valor; c[1]++; });
       const lista = Object.entries(por).sort((a, b) => b[1][0] - a[1][0]);
       if (lista.length) linhas.push(`${tipo === 'despesa' ? 'Despesas' : 'Receitas'} por categoria em ${m}: ` + lista.map(([c, [v, q]]) => `${c} ${n(v)} (${q})`).join(', '));

@@ -63,7 +63,7 @@ function resumoRegra(a) {
 function linhaOcorrencia(o, botoes) {
   const atrasado = o.data < hoje();
   return `<div class="mov ag-linha ${atrasado ? 'atrasado' : ''}">
-    <span class="mov-ic ${o.a.tipo}">${iconeCat(o.a.categoria, o.a.tipo)}</span>
+    <span class="mov-ic ${tipoMov(o.a.tipo)}">${iconeCat(o.a.categoria, o.a.tipo)}</span>
     <span class="mov-txt" data-a="agEditar" data-v="${esc(o.a.id)}" role="button" tabindex="0"><strong>${esc(o.a.desc)}</strong>
       <small>${rotuloVencimento(o.data)} · ${esc(nomeCatSub(o.a))}${o.a.repete !== 'nao' ? ' · 🔁' : ''}</small></span>
     <span class="mov-val ${o.a.tipo === 'receita' ? 'pos' : ''}">${o.a.tipo === 'receita' ? '+' : '−'} ${din(o.a.valor)}</span>
@@ -110,7 +110,7 @@ function vAgenda() {
       </div>
       <div class="card"><h2>Agendamentos</h2>
         ${regras.length ? `<div class="movs">${regras.map(a => `<div class="mov ${ativo(a) ? '' : 'ag-fim'}" data-a="agEditar" data-v="${esc(a.id)}" role="button" tabindex="0">
-            <span class="mov-ic ${a.tipo}">${iconeCat(a.categoria, a.tipo)}</span>
+            <span class="mov-ic ${tipoMov(a.tipo)}">${iconeCat(a.categoria, a.tipo)}</span>
             <span class="mov-txt"><strong>${esc(a.desc)}</strong><small>${resumoRegra(a)}${ativo(a) ? '' : ' · encerrado'}</small></span>
             <span class="mov-val ${a.tipo === 'receita' ? 'pos' : ''}">${a.tipo === 'receita' ? '+' : '−'} ${din(a.valor)}</span></div>`).join('')}</div>`
         : `<div class="vazio">${panda('preguica')}Nenhum agendamento. Cadastre o aluguel, a faculdade, o salário…</div>`}

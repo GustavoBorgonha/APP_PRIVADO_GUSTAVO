@@ -13,15 +13,18 @@ const textoLanc = l => semAcentoApp(`${l.bruto || ''} ${l.desc || ''}`);
 function ehFaturaLanc(l) {
   const t = textoLanc(l);
   if (l.tipo === 'despesa' && l.meio !== 'credito') return /pagamento (de |da )?fatura|pgto fatura|pagto fatura|fatura (do )?cart/.test(t);
-  if (l.tipo === 'receita' && l.meio === 'credito') return /pagamento|pagto|pgto/.test(t) && !/estorno|devolu|cashback/.test(t);
+  // No cartão, só as formas de "pagamento da fatura recebido" (não qualquer crédito com "pagamento" no nome da loja).
+  if (l.tipo === 'receita' && l.meio === 'credito') return /pagamento (recebido|on ?line|efetuado|(de |da )?fatura|debito automatico)|(pagto|pgto) (recebido|on ?line|(de |da )?fatura)/.test(t) && !/estorno|devolu|cashback/.test(t);
   return false;
 }
 // "Crédito liberado - Pix No Crédito" (entrada na conta quando o Pix é pago com o cartão).
 const ehCreditoPixNoCredito = l => l.tipo === 'receita' && /pix no credito|credito liberado/.test(textoLanc(l));
 // O Pix que saiu da conta no mesmo dia e valor de um "Pix no Crédito".
+// Não mexe no que você classificou à mão e, quando os dois vêm da Pluggy, só na mesma conta.
 function pixDaContaDoCredito(rec, lista) {
-  return lista.find(l => l.tipo === 'despesa' && l.meio !== 'credito' && l.categoria !== TRANSF && Math.abs(l.valor - rec.valor) < 0.005 &&
-    l.data === rec.data && (l.banco || '') === (rec.banco || '') && /^pix|pix enviado/.test(textoLanc(l)));
+  return lista.find(l => l.tipo === 'despesa' && l.meio !== 'credito' && l.categoria !== TRANSF && !l.catManual && Math.abs(l.valor - rec.valor) < 0.005 &&
+    l.data === rec.data && (l.banco || '') === (rec.banco || '') && (!rec.contaPluggy || !l.contaPluggy || l.contaPluggy === rec.contaPluggy) &&
+    /^pix|pix enviado/.test(textoLanc(l)));
 }
 const temCartaoLancado = () => db.lancamentos.some(l => l.meio === 'credito' && l.tipo === 'despesa');
 // Para qual cartão vai o pagamento da fatura: banco citado no texto (ex.: "PAGTO FATURA NUBANK") ou o mesmo banco da conta.

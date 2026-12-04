@@ -123,9 +123,11 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   nome, email do login). `eu()` = pessoa pelo e-mail do login (ou `apg-eu` sem login).
   Quem cria já conta como visto; "👀 Vi" (`calVi`) para os avisos. Aviso no Início (`avisoTarefas`).
   Avisos pelo **Telegram** (robô próprio do @BotFather; token só no Apps Script, `TELEGRAM_TOKEN`). Cada pessoa conecta
-  pelo link `t.me/<robô>?start=<código>` (botões Conectar/Copiar link; `linkTg`). **O código é de uso único (40 hex, vale 3 dias),
-  entregue pela ponte só com login** (`estadoTelegram` → `codigosPara`, propriedade `tgCodigos`; o app manda os ids das pessoas e a
-  ponte esquece chats de quem não é pessoa): `/start` sem código válido é ignorado (resposta no máx. 1x/6h por chat) — antes,
+  pelo link `t.me/<robô>?start=<código>` (botões Conectar/Copiar link; `linkTg`). **O código é de uso único (40 hex, vale 30 min; o app pede outro depois de 20),
+  entregue pela ponte só com login e só para quem ainda não está ligado** (`estadoTelegram` → `codigosPara`, propriedade `tgCodigos`; o app manda os ids das pessoas e a
+  ponte esquece chats de quem não é pessoa): `/start` sem código válido é ignorado (resposta no máx. 1x/6h por chat e 20/h no total);
+  ligação existente nunca é trocada por código: "Desconectar" (`calDesligarTg` → `estadoTelegram({ desligar })`, apaga também os
+  códigos pendentes) antes de ligar outro chat. Antes,
   qualquer um no Telegram podia mandar `/start grupo` e roubar os avisos. A ponte lê `/start` com `getUpdates` e guarda
   o chat nas Propriedades do script (`tgChats`). Grupo do casal (recomendado): link `t.me/<robô>?startgroup=<código>` (só vale em
   grupo) → `tgChats._grupo`; aviso do banco e resumo da semana vão só ao grupo ou às pessoas cadastradas (`destinosCasa`); com grupo, cada tarefa e o resumo das 8h vão uma vez só para o grupo ("Para: Gustavo e Sara"). `estadoTg`/`carregarTg` (acao `telegram`) mostram quem está conectado.
@@ -269,25 +271,37 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   enviadas na hora; a lista fica em cache (`apg-cidades`). Busca novidades ao abrir a tela e a cada 1 min.
   Falhou: faixa de aviso na tela (`faixaSincronizacao`) e, se houver fila, também em Início/Planos
   (`avisoCidadesGlobal`). O teste simula a ponte.
-  Mapa estilo "Maps": Leaflet 1.9.4 (unpkg, com SRI, carregado só nessa tela) + mapa base do OpenStreetMap
+  Mapa estilo "Maps": Leaflet 1.9.4 (cópia fixa em `vendor/leaflet/`, com SRI, carregado só nessa tela) + mapa base do OpenStreetMap
   (sem chave; no tema escuro as imagens são escurecidas por CSS — o CARTO passou a exigir chave); criado uma vez e reaproveitado entre redesenhos (`montarMapaCidades`).
-  Sem internet para o mapa, cai no mapa simples de pontos (`mapaCidades`). No CI o Leaflet vem de node_modules.
+  Sem internet para o mapa, cai no mapa simples de pontos (`mapaCidades`).
 - `nuvem.js` — login e sincronização. `App.sincronizar(db)` envia só o que mudou; os
   `onSnapshot` chamam `App.receber()`.
 - `firebase-config.js` — configuração pública do Firebase (não é segredo).
 - **Segurança** (auditoria dez/2026, Cloudflare security-audit-skill + /security-review): `_headers` tem CSP (`script-src` só 'self' +
-  apis.google/unpkg, `frame-ancestors 'none'`) e `X-Frame-Options: DENY` — o teste aplica a mesma CSP e falha se algo
+  apis.google — sem unpkg —, `frame-ancestors 'none'`) e `X-Frame-Options: DENY` — o teste aplica a mesma CSP e falha se algo
   for bloqueado; ao adicionar script de outro endereço, inclua-o na CSP. Nada de `onclick=`/script embutido. Texto de fora (banco,
-  planilha, IA) sempre por `esc()`, inclusive em `bindTooltip`/`hora`. Planilha .csv passa por `semFormula`. "Sair" (`App.sair`)
-  apaga o cache do Firebase (`terminate` + `clearIndexedDbPersistence`, recarrega) e `apg-chat`/`apg-pluggy-*`/`apg-cidades`.
+  planilha, IA) sempre por `esc()`, inclusive em `bindTooltip`/`hora`. Planilha .csv passa por `semFormula` e `csvCampo` (o pedaço depois de
+  uma vírgula também, para quem abre com vírgula como separador). **Limpeza do aparelho** (`limparAparelho` em nuvem.js): em
+  TODA saída — "Sair", login revogado (onAuthStateChanged(null) sem "Sair"), regras recusando (permission-denied) ou outra conta
+  entrando — apaga todo `apg-*` (menos `apg-panda`/`apg-oculto`) e o cache do Firebase (`terminate` + `clearIndexedDbPersistence`)
+  e recarrega; a mensagem de recusa passa pelo `sessionStorage` (`apg-msg-login`). `apg-verificado` = e-mail que o servidor já
+  aceitou neste aparelho: o cache (snapshot `fromCache`) só é usado para ela; para outra conta, espera o servidor
+  (`includeMetadataChanges` até verificar). "Sair" avisa se há dados só no aparelho (fila de cidades, coleções sem regra).
+  Fila de cidades tem dono (`apg-cidades-pend` = `{ dono, itens }`; de outra conta, pergunta antes de enviar).
   A ponte (`conferirLogin`) olha o login antes de gastar UrlFetch (`previaLogin`: projeto `FIREBASE_PROJETO`, validade, e-mail) e
-  para após 60 recusas/hora. Apagar custo/aporte/tarefa do plano pede confirmação.
+  para após 60 recusas/hora — a vaga é reservada sob trava ANTES do UrlFetch (pedidos simultâneos não passam) e devolvida se
+  o login for aceito; quem já entrou antes (uid em `uidsVerificados`, guardado após o Firebase aceitar) tem limite próprio (30/h),
+  então logins falsos de estranhos não trancam a casa. Apagar custo/aporte/tarefa do plano pede confirmação.
   **Firebase em `vendor/firebase/`** (cópia fixa do 10.12.2, ver LEIA-ME de lá; o teste simula essa pasta). **Uma lista de acesso só**:
   a ponte confere o login lendo `acesso/permitidos` no Firestore com o token da pessoa (as regras deixam quem está na lista ler) —
   não existe mais `EMAILS_PERMITIDOS`. **Faxina na entrada** (`limpo`/`limparColecao`/`limparDb`/`limparTriagem` em app.js): nuvem,
   backup, aparelho e triagem passam por ela — id fora de `[\w-]` descarta o registro, data/hora fora do formato viram '', valores
   viram número, `__proto__` some. Filas guardadas só no aparelho levam o dono (`apg-dono`): de outra conta, pergunta antes de enviar.
   Planilha de cidades: a ponte grava com `semFormula`. Cartão de tarefa proposta pelo chat mostra todos os campos (`detalhesTarefaProposta`).
+  **Importação automática não deixa texto de terceiros decidir transferência**: fatura só pela regra estrita (`ehFaturaLanc`, sem os
+  avisos do `preparar`; no cartão só "pagamento recebido/on line/efetuado/da fatura"); Pix no Crédito só pelo texto do próprio banco sem
+  pagador (`pixCredBanco`, cada crédito anula um Pix só, mesma conta, nunca `catManual`); `entreCasa` só em Pix/TED/DOC/transf. e com o
+  nome no campo da outra parte; histórico ignora texto genérico (`textoGenerico`: "PIX ENVIADO"…) e o `ML` nunca sugere transferência.
 - `sw.js`, `manifest.webmanifest`, `icons/` — instalação como app e uso offline.
   Ao mudar a lista de arquivos do app, atualize `ARQUIVOS` e a versão do `CACHE` em `sw.js`.
 - `tests/smoke.js` — teste no navegador (Playwright) dos modos local e nuvem (Firebase simulado).

@@ -33,16 +33,31 @@ async function iniciar() {
   App.entrar = () => A.signInWithPopup(auth, new A.GoogleAuthProvider()).catch(e => {
     if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') App.mostrarLogin('Erro ao entrar: ' + e.message);
   });
-  // Sair: além de desconectar, apaga deste aparelho a cópia dos dados da nuvem (cache do Firebase), para a
-  // próxima pessoa que usar este navegador não ver nada. Se ainda houver algo sem enviar (sem internet), pergunta antes.
+  // Limpa o aparelho: para as escutas, apaga tudo o que o app guardou no navegador (menos o visual: panda e olho) e a
+  // cópia dos dados da nuvem (cache do Firebase), e recarrega. Roda em toda saída: botão "Sair", login revogado ou
+  // recusado pelas regras, ou outra conta entrando neste navegador. Assim a próxima pessoa não vê nada da casa.
+  const MANTER = ['apg-panda', 'apg-oculto'];
+  let limpando = false;
+  async function limparAparelho(msg) {
+    if (limpando) return; limpando = true; App.saindo = true;
+    escutas.forEach(u => u()); escutas = [];
+    try { Object.keys(localStorage).filter(k => k.startsWith('apg-') && !MANTER.includes(k)).forEach(k => localStorage.removeItem(k)); }
+    catch (e) { /* sem armazenamento */ }
+    if (msg) try { sessionStorage.setItem('apg-msg-login', msg); } catch (e) { /* sem armazenamento */ }
+    try { if (F.terminate) await F.terminate(fs); if (F.clearIndexedDbPersistence) await F.clearIndexedDbPersistence(fs); } catch (e) { console.error(e); }
+    location.reload();   // começa do zero, com o Firebase limpo
+  }
+  // E-mail da última conta que o servidor do Firebase aceitou neste aparelho (só para ela o cache local vale).
+  const verificado = () => { try { return localStorage.getItem('apg-verificado') || ''; } catch (e) { return ''; } };
+
+  // Sair: se ainda houver algo sem enviar (sem internet), pergunta antes.
   App.sair = async () => {
     const enviou = await Promise.race([F.waitForPendingWrites ? F.waitForPendingWrites(fs).then(() => true, () => true) : Promise.resolve(true),
       new Promise(r => setTimeout(() => r(false), 4000))]);
     if (!enviou && !confirm('Ainda há alterações que não chegaram à nuvem (sem internet?). Se sair agora, elas se perdem. Sair mesmo assim?')) { App.saindo = false; return; }
     escutas.forEach(u => u()); escutas = [];
     await A.signOut(auth);
-    try { if (F.terminate) await F.terminate(fs); if (F.clearIndexedDbPersistence) await F.clearIndexedDbPersistence(fs); } catch (e) { console.error(e); }
-    location.reload();   // começa do zero, com o Firebase limpo
+    return limparAparelho();
   };
 
   // Envia só o que mudou desde a última sincronização.
@@ -78,7 +93,24 @@ async function iniciar() {
 
   A.onAuthStateChanged(auth, u => {
     escutas.forEach(parar => parar()); escutas = [];
-    if (!u) { App.usuario = null; App.idToken = null; App.mostrarLogin(); return; }
+    if (!u) {
+      if (limpando) return;   // já está limpando e vai recarregar
+      // A sessão acabou sem o botão "Sair" (login revogado, conta desativada, regras recusaram): limpa igual.
+      if (App.usuario && !App.saindo) { limparAparelho(App.msgLogin); return; }
+      App.usuario = null; App.idToken = null;
+      let m = ''; try { m = sessionStorage.getItem('apg-msg-login') || ''; sessionStorage.removeItem('apg-msg-login'); } catch (e) { /* sem armazenamento */ }
+      App.mostrarLogin(m || undefined); return;
+    }
+    const email = String(u.email || '').toLowerCase();
+    // Outra conta neste navegador: apaga o que era da anterior antes de escutar qualquer coisa.
+    if (verificado() && verificado() !== email) { limparAparelho(); return; }
+    // O cache do aparelho só é mostrado para a conta que o servidor já aceitou aqui; para as outras, espera o servidor.
+    const jaVerificado = verificado() === email;
+    const opc = { includeMetadataChanges: !jaVerificado };
+    const confiavel = snap => {
+      if (!(snap.metadata && snap.metadata.fromCache)) { if (verificado() !== email) try { localStorage.setItem('apg-verificado', email); } catch (e) { /* sem armazenamento */ } return true; }
+      return verificado() === email;
+    };
     App.usuario = { nome: u.displayName || '', email: u.email };
     // Prova de login para a ponte da planilha de cidades (Apps Script confere com o Firebase).
     App.idToken = () => u.getIdToken();
@@ -88,7 +120,8 @@ async function iniciar() {
     App.triagemSemNuvem = null; App.semNuvem = {};
     EXTRAS.forEach(c => {
       let recebeu = false;
-      escutas.push(F.onSnapshot(F.collection(fs, c), snap => {
+      escutas.push(F.onSnapshot(F.collection(fs, c), opc, snap => {
+        if (!confiavel(snap)) return;
         const docs = snap.docs.map(d => ({ ...d.data(), id: d.id }));
         const novo = new Map(docs.map(x => [x.id, estavel(x)]));
         const eco = recebeu && novo.size === enviado[c].size && [...novo].every(([id, j]) => enviado[c].get(id) === j);
@@ -96,9 +129,10 @@ async function iniciar() {
         if (!eco) App.receberExtra(c, docs);
       }, e => App.semExtraNaNuvem(c, e)));
     });
-    escutas.push(F.onSnapshot(refTriagem, snap => App.receberTriagem(snap.exists() ? snap.data().dados : null),
+    escutas.push(F.onSnapshot(refTriagem, opc, snap => { if (confiavel(snap)) App.receberTriagem(snap.exists() ? snap.data().dados : null); },
       e => App.semTriagemNaNuvem(e)));
-    COLECOES.forEach(c => escutas.push(F.onSnapshot(F.collection(fs, c), snap => {
+    COLECOES.forEach(c => escutas.push(F.onSnapshot(F.collection(fs, c), opc, snap => {
+      if (!confiavel(snap)) return;
       const docs = snap.docs.map(d => ({ ...d.data(), id: d.id }));
       const novo = new Map(docs.map(x => [x.id, estavel(x)]));
       // Eco do que este aparelho acabou de gravar: a tela já está certa, não precisa redesenhar.
@@ -113,7 +147,12 @@ async function iniciar() {
       App.msgLogin = e.code === 'permission-denied'
         ? `O e-mail ${u.email} não está autorizado a acessar este app.`
         : 'Erro ao carregar os dados: ' + e.message;
-      A.signOut(auth);
+      // Recusado pelas regras (saiu da lista de acesso): apaga tudo deste aparelho. Outro erro (internet, cota do
+      // Firebase): só desconecta, sem apagar o que ainda não foi enviado — o cache fica preso a esta conta (apg-verificado).
+      if (e.code === 'permission-denied') {
+        try { sessionStorage.setItem('apg-msg-login', App.msgLogin); } catch (x) { /* sem armazenamento */ }
+        limparAparelho(App.msgLogin); A.signOut(auth).catch(() => {});
+      } else { App.saindo = true; A.signOut(auth).finally(() => { App.saindo = false; }); }
     })));
   });
 }

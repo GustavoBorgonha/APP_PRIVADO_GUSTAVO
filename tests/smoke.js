@@ -28,7 +28,8 @@ const FIREBASE_FALSO = {
     export class GoogleAuthProvider {}
     export const onAuthStateChanged = (a, f) => { cb = f; setTimeout(() => f(user), 0); };
     export const signInWithPopup = async () => { user = { displayName: 'Maria Teste', email: window.__email, getIdToken: async () => 'token-teste' }; cb(user); };
-    export const signOut = async () => { user = null; cb(null); };`,
+    export const signOut = async () => { user = null; cb(null); };
+    window.__revogar = () => { user = null; cb(null); };   // o Firebase desconecta sozinho (login revogado)`,
   'firebase-firestore.js': `
     // Banco em memória. window.__seed permite começar com dados de "outro aparelho".
     const seed = window.__seed || {};
@@ -40,7 +41,9 @@ const FIREBASE_FALSO = {
     const emit = c => subs[c].forEach(s => s({ docs: [...store[c]].map(([id, d]) => ({ id, data: () => structuredClone(d) })) }));
     const emitDocs = () => docSubs.forEach(([r, ok]) => ok({ exists: () => store[r.c].has(r.id), data: () => structuredClone(store[r.c].get(r.id)) }));
     const negado = () => window.__email !== 'ok@gmail.com';
-    export const onSnapshot = (ref, ok, err) => {
+    export const onSnapshot = (ref, ...a) => {
+      if (typeof a[0] !== 'function') a.shift();   // onSnapshot(ref, opções, ok, erro)
+      const [ok, err] = a;
       if (negado() || (typeof ref !== 'string' && window.__semRegraTriagem)) { setTimeout(() => err({ code: 'permission-denied', message: 'negado' }), 0); return () => {}; }
       if (typeof ref !== 'string') { const s = [ref, ok]; docSubs.push(s); setTimeout(emitDocs, 0); return () => docSubs.splice(docSubs.indexOf(s), 1); }
       subs[ref].push(ok); setTimeout(() => emit(ref), 0); return () => { subs[ref] = subs[ref].filter(s => s !== ok); };
@@ -86,6 +89,8 @@ async function modoLocal(navegador, url, erros) {
   confere(await p.isVisible('.nav'), 'abre direto, sem login');
   confere(await p.evaluate(() => semFormula('=HYPERLINK("x")') === `'=HYPERLINK("x")` && semFormula('@SOMA(1)')[0] === "'" && semFormula('-120,50') === '-120,50' && semFormula('Mercado') === 'Mercado'),
     'planilha .csv: texto que vira fórmula ganha um \' na frente; números negativos continuam números');
+  confere(await p.evaluate(() => !csvCampo('Loja,=HYPERLINK("x")').split(/[,;]/).some(c => /^"?[=+@]/.test(c.trim())) && csvCampo('Uber, -10%') === 'Uber, -10%'),
+    'planilha .csv aberta com vírgula como separador: o pedaço depois da vírgula também não vira fórmula');
   // Faxina dos dados que chegam de fora (backup, nuvem, aparelho).
   const faxina = await p.evaluate(() => {
     const d = limparDb(JSON.parse(`{"lancamentos":[
@@ -498,14 +503,8 @@ async function cidadesPlanilha(navegador, url, erros) {
     (pedido.mudancas || []).forEach(m => { const l = planilha.find(x => x[0] === m.municipio); if (l) { l[3] = m.visitei ? 'Sim' : 'Não'; l[4] = m.data; l[5] = m.obs; } });
     r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ ok: true, cidades: planilha }) });
   });
-  // Mapa: o Leaflet vem da pasta node_modules quando instalado (CI); sem ele, testa o mapa simples.
-  let leafletDir = null;
-  try { leafletDir = path.dirname(require.resolve('leaflet/dist/leaflet.js')); } catch (e) { /* sem leaflet */ }
-  await ctx.route('https://unpkg.com/leaflet@*/dist/*', r => {
-    const arq = r.request().url().split('/').pop();
-    if (!leafletDir || !fs.existsSync(path.join(leafletDir, arq))) return r.abort();
-    r.fulfill({ body: fs.readFileSync(path.join(leafletDir, arq)), contentType: arq.endsWith('.css') ? 'text/css' : 'text/javascript', headers: { 'access-control-allow-origin': '*' } });
-  });
+  // Mapa: o Leaflet vem de vendor/leaflet (mesmo endereço do app); nada mais de unpkg.
+  await ctx.route(/unpkg\.com/, r => { erros.push('pediu o unpkg: ' + r.request().url()); r.abort(); });
   await ctx.route(/tile\.openstreetmap\.org/, r => r.abort());
   const p = await ctx.newPage();
   p.on('pageerror', e => erros.push('cidades: ' + e.message));
@@ -522,6 +521,7 @@ async function cidadesPlanilha(navegador, url, erros) {
   confere(await p.isVisible('.cid-faixa.ok'), 'mostra que está sincronizado com a planilha');
   await p.waitForSelector('.cid-ponto, path.cid-pino');
   const mapaBase = await p.locator('path.cid-pino').count() > 0;
+  confere(mapaBase, 'mapa estilo Maps carrega o Leaflet guardado dentro do app (vendor/leaflet)');
   confere(await p.locator('.cid-ponto, path.cid-pino').count() === 4 && await p.locator('.cid-ponto.on, path.cid-pino.on').count() === 2,
     `mapa mostra as cidades, com as visitadas em destaque (${mapaBase ? 'mapa estilo Maps' : 'mapa simples, sem Leaflet'})`);
   if (mapaBase) {
@@ -563,7 +563,7 @@ async function cidadesPlanilha(navegador, url, erros) {
   await p.click('.nav >> text=Planos'); await p.click('.cid-entrada');
   await p.click('[data-a=cidSincronizar]');
   await p.waitForSelector('.cid-faixa.ok');
-  confere(planilha[0][5] === 'Oktoberfest' && await p.evaluate(() => localStorage.getItem('apg-cidades-pend')) === '{}', 'quando a planilha volta, envia o que estava guardado');
+  confere(planilha[0][5] === 'Oktoberfest' && await p.evaluate(() => localStorage.getItem('apg-cidades-pend')) === null, 'quando a planilha volta, envia o que estava guardado');
   await ctx.close();
 }
 
@@ -720,9 +720,12 @@ async function modoNuvem(navegador, url, erros) {
   await p.waitForSelector('text=Entrar com Google');
   confere(!(await p.isVisible('.nav')), 'sem login só aparece a tela de entrada');
 
-  await p.click('text=Entrar com Google');
+  await p.evaluate(() => { localStorage.setItem('apg-chat', '[{"de":"eu","txt":"segredo"}]'); localStorage.setItem('apg-panda', '{"x":1}'); });
+  await Promise.all([p.waitForEvent('load'), p.click('text=Entrar com Google')]);   // recusado: limpa o aparelho e recarrega
   await p.waitForSelector('.aviso');
   confere((await p.textContent('.aviso')).includes('não está autorizado'), 'e-mail fora da lista é barrado');
+  confere(await p.evaluate(() => !localStorage.getItem('apg-chat') && !!localStorage.getItem('apg-panda')),
+    'login recusado apaga os dados guardados neste aparelho (menos o visual do panda)');
 
   await p.evaluate(() => { window.__email = 'ok@gmail.com'; });
   await p.click('text=Entrar com Google');
@@ -753,6 +756,23 @@ async function modoNuvem(navegador, url, erros) {
   await p.waitForTimeout(500);         // dá tempo de um pedido ao banco que estava no meio terminar (não pode gravar nada)
   confere(await p.evaluate(() => !localStorage.getItem('apg-chat') && !localStorage.getItem('apg-pluggy-cache')),
     'sair apaga deste aparelho a conversa do chat e a cópia dos bancos');
+
+  // Outra conta entrando num navegador onde a anterior deixou dados: apaga antes de mostrar qualquer coisa.
+  await p.evaluate(() => { window.__email = 'ok@gmail.com'; localStorage.setItem('apg-verificado', 'outra@gmail.com'); localStorage.setItem('apg-chat', '[{"de":"eu","txt":"da outra"}]'); });
+  await Promise.all([p.waitForEvent('load'), p.click('text=Entrar com Google')]);
+  await p.waitForSelector('text=Entrar com Google');
+  confere(await p.evaluate(() => !localStorage.getItem('apg-chat') && !localStorage.getItem('apg-verificado')),
+    'outra conta entrando neste navegador: o que era da anterior é apagado antes');
+  await p.evaluate(() => { window.__email = 'ok@gmail.com'; });
+  await p.click('text=Entrar com Google');
+  await p.waitForSelector('text=Olá, Maria');
+  confere(await p.evaluate(() => localStorage.getItem('apg-verificado') === 'ok@gmail.com'), 'conta aceita pelo servidor fica marcada como dona do cache');
+  // Login revogado (sem tocar em "Sair"): limpa igual.
+  await p.evaluate(() => localStorage.setItem('apg-chat', '[{"de":"eu","txt":"segredo"}]'));
+  await Promise.all([p.waitForEvent('load'), p.evaluate(() => window.__revogar())]);
+  await p.waitForSelector('text=Entrar com Google');
+  confere(await p.evaluate(() => !localStorage.getItem('apg-chat') && !localStorage.getItem('apg-verificado')),
+    'login revogado pelo Firebase também apaga os dados deste aparelho');
   await ctx.close();
 }
 
@@ -796,7 +816,7 @@ async function calendarioTarefas(navegador, url, erros) {
   const ids = await p.evaluate(() => Object.fromEntries([...window.__store.pessoas.values()].map(x => [x.nome, x.id])));
   confere(await p.evaluate(() => [...window.__store.pessoas.values()].find(x => x.nome === 'Maria').email === 'ok@gmail.com'),
     'pessoa guarda o e-mail do login');
-  await p.waitForSelector('.cal-pessoa a[href*="t.me/MeuControleBot?start="]');
+  await p.waitForFunction(() => document.querySelectorAll('.cal-pessoa a[href*="t.me/MeuControleBot?start="]').length === 2).catch(() => {});
   confere(await p.locator('.cal-pessoa a[href*="t.me/MeuControleBot?start="]').count() === 2, 'cada pessoa tem o link para conectar o Telegram');
   const hrefs = await p.locator('.cal-pessoa a[href*="t.me/MeuControleBot?start="]').evaluateAll(as => as.map(a => a.getAttribute('href')));
   confere(hrefs.every(h => /start=[a-f0-9]{40}$/.test(h)) && !hrefs.some(h => Object.values(ids).some(id => h.includes(id))),
@@ -1222,15 +1242,25 @@ async function bancosECartoes(navegador, url, erros) {
       ? [{ id: 'b1', data: dia(-1) + 'T15:00:00.000Z', desc: 'COMPRA MERCADINHO XYZ', raw: '', tipo: 'DEBIT', valor: -80, saldo: 900, status: 'POSTED', categoria: 'Groceries', cnae: '4711302' },
         { id: 'b2', data: dia(-3) + 'T12:00:00.000Z', desc: 'PAGAMENTO DE FATURA CARTAO INTER', raw: '', tipo: 'DEBIT', valor: -900, saldo: 980, status: 'POSTED' },
         { id: 'b3', data: dia(-4) + 'T12:00:00.000Z', desc: 'PIX ENVIADO', raw: '', tipo: 'DEBIT', valor: -34.95, status: 'POSTED', metodo: 'PIX', recebedor: 'UBER DO BRASIL' },
-        { id: 'b4', data: dia(-4) + 'T12:00:00.000Z', desc: 'Crédito liberado - Pix No Crédito', raw: '', tipo: 'CREDIT', valor: 34.95, status: 'POSTED' }]
+        { id: 'b4', data: dia(-4) + 'T12:00:00.000Z', desc: 'Crédito liberado - Pix No Crédito', raw: '', tipo: 'CREDIT', valor: 34.95, status: 'POSTED' },
+        // Nomes escolhidos por terceiros não podem esconder gasto/receita como transferência.
+        { id: 'b5', data: dia(-5) + 'T13:00:00.000Z', desc: 'PIX RECEBIDO', raw: '', tipo: 'CREDIT', valor: 120, status: 'POSTED', metodo: 'PIX', pagador: 'Credito Liberado Comercio Ltda' },
+        { id: 'b6', data: dia(-5) + 'T18:00:00.000Z', desc: 'PIX ENVIADO', raw: '', tipo: 'DEBIT', valor: -120, status: 'POSTED', metodo: 'PIX', recebedor: 'Aluguel Imobiliaria Dummy' },
+        { id: 'b7', data: dia(-5) + 'T19:00:00.000Z', desc: 'COMPRA FATURAMENTO DIGITAL LOJA', raw: '', tipo: 'DEBIT', valor: -45, status: 'POSTED', loja: 'Faturamento Digital Loja' },
+        { id: 'b8', data: dia(-6) + 'T12:00:00.000Z', desc: 'PIX RECEBIDO', raw: '', tipo: 'CREDIT', valor: 200, status: 'POSTED', metodo: 'PIX', pagador: 'MARIA TESTE' },
+        { id: 'b9', data: dia(-6) + 'T14:00:00.000Z', desc: 'COMPRA TESTE MARIA ACESSORIOS', raw: '', tipo: 'DEBIT', valor: -60, status: 'POSTED', loja: 'Teste Maria Acessorios' }]
       : [{ id: 'c1', data: dia(-2) + 'T00:00:00.000Z', desc: 'LOJA DE SAPATOS', raw: '', tipo: 'DEBIT', valor: 150, status: 'POSTED', parcela: 2, parcelas: 5, loja: 'Loja de Sapatos' },
-        { id: 'c2', data: dia(-3) + 'T00:00:00.000Z', desc: 'PAGAMENTO RECEBIDO', raw: '', tipo: 'CREDIT', valor: 900, status: 'POSTED' }] };
+        { id: 'c2', data: dia(-3) + 'T00:00:00.000Z', desc: 'PAGAMENTO RECEBIDO', raw: '', tipo: 'CREDIT', valor: 900, status: 'POSTED' },
+        { id: 'c3', data: dia(-6) + 'T00:00:00.000Z', desc: 'ESTORNO PAGAMENTO LOJA X', raw: '', tipo: 'CREDIT', valor: 30, status: 'POSTED' },
+        { id: 'c4', data: dia(-1) + 'T00:00:00.000Z', desc: 'LOJA DESCONHECIDA', raw: '', tipo: 'DEBIT', valor: 50, status: 'POSTED', loja: 'Loja Desconhecida' }] };
     r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(corpo) });
   });
   const p = await ctx.newPage();
   p.on('pageerror', e => erros.push('Bancos: ' + e.message));
   p.on('dialog', d => d.accept());
-  await p.addInitScript(() => { window.__email = 'ok@gmail.com'; });
+  // Um gasto em dinheiro, lançado à mão, com o mesmo valor de uma compra no cartão: não pode "engolir" a compra do banco.
+  const dinheiro = { id: 'm-din', tipo: 'despesa', desc: 'Feira (dinheiro)', valor: 50, data: dia(-1), categoria: 'Mercado', banco: 'Dinheiro', meio: 'debito' };
+  await p.addInitScript(`window.__email = 'ok@gmail.com'; window.__seed = { lancamentos: [['m-din', ${JSON.stringify(dinheiro)}]] };`);
   await p.goto(url);
   await p.click('text=Entrar com Google');
   // Ao abrir, importa sozinho (sem triagem): lançamentos já entram nas finanças.
@@ -1245,9 +1275,16 @@ async function bancosECartoes(navegador, url, erros) {
   await p.waitForFunction(() => ['pluggy:b3', 'pluggy:b4'].every(o => db.lancamentos.some(l => l.origem === o)));
   confere(await p.evaluate(() => ['pluggy:b3', 'pluggy:b4'].every(o => !contaNoSaldo(db.lancamentos.find(l => l.origem === o)))),
     'Pix no Crédito importado: o Pix da conta e o crédito liberado viram transferência');
+  await p.waitForFunction(() => ['b5', 'b6', 'b7', 'b8', 'b9', 'c3'].every(o => db.lancamentos.some(l => l.origem === 'pluggy:' + o)));
+  const contam = await p.evaluate(() => Object.fromEntries(['b5', 'b6', 'b7', 'b8', 'b9', 'c3'].map(o => [o, contaNoSaldo(db.lancamentos.find(l => l.origem === 'pluggy:' + o))])));
+  confere(contam.b5 && contam.b6, 'Pix de quem tem "Crédito Liberado" no nome continua receita (e o Pix do mesmo valor continua gasto)');
+  confere(contam.b7 && contam.c3, 'loja com "fatura" no nome e estorno com "pagamento" no texto continuam contando');
+  confere(!contam.b8 && contam.b9, 'Pix de um de vocês vira transferência; compra numa loja com o mesmo nome continua gasto');
+  await p.waitForFunction(() => db.lancamentos.some(l => l.origem === 'pluggy:c4'));
+  confere(await p.evaluate(() => !db.lancamentos.find(l => l.id === 'm-din').origem), 'compra no cartão com o mesmo valor de um gasto em dinheiro entra separada (não é ligada a ele)');
   confere(sap.desc.includes('(2/5)') && sap.parcela === 2 && sap.parcelas === 5, 'parcela do cartão vem na descrição e guardada');
   confere(pedidos.filter(x => x.tipo === 'transacoes').every(x => x.marcar === true), 'avisa a ponte que buscou até hoje (o aviso diário recomeça dali)');
-  await p.waitForSelector('.comp >> text=6 lançamentos do banco hoje');
+  await p.waitForSelector('.comp >> text=13 lançamentos do banco hoje');
   confere(await p.isVisible('.comp >> text=Fatura GOLD'), 'Início mostra o que entrou do banco e a fatura que vence logo');
   await p.click('.nav >> text=Finanças');
   await p.waitForSelector('.pl-bancos');

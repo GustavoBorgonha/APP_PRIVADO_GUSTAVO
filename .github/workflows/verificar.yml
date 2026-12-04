@@ -38,7 +38,7 @@ jobs:
 
       - name: Instalar navegador de teste
         run: |
-          npm install --no-save --ignore-scripts playwright@1.63.0 leaflet@1.9.4
+          npm install --no-save --ignore-scripts playwright@1.63.0
           npx playwright install --with-deps chromium
 
       - name: Testar o app no navegador

@@ -98,20 +98,25 @@ async function importarDoBanco(manual, opts = {}) {
     for (const c of contas) {
       const s = sugestaoConta(c, contas);
       const opc = { banco: s.banco || nomeContaPl(c), meio: c.tipo === 'CREDIT' ? 'credito' : 'debito', titular: s.titular };
+      const nAntes = n, ligAntes = ligados;
       try {
         const r = await transacoesDaConta(c, opc, opts.de || s.de, hoje());
         pendentes += r.pendentes || 0;
         const t = { ...opc, lote, arquivo, em: hoje(), meta: r.meta };
-        const pixCred = r.itens.filter(i => i.estado === 'pendente' && ehCreditoPixNoCredito(i));
+        const pixCred = r.itens.filter(i => i.estado === 'pendente' && i.pixCredBanco), pixUsados = new Set();
         r.itens.filter(i => i.estado === 'pendente').forEach(i => {
-          const igual = l => !usados.has(l.id) && l.tipo === i.tipo && Math.abs(l.valor - i.valor) < 0.005 && Math.abs(diasEntre(l.data, i.data)) <= 1;
+          // Mesmo movimento: tipo, valor e ±1 dia — e, quando o lançamento diz de que banco/meio é, o mesmo banco e meio
+          // (um gasto de outra conta com o mesmo valor não pode "engolir" o movimento do banco).
+          const bA = semAcentoApp(opc.banco || ''), mesmoBanco = l => { const b = semAcentoApp(l.banco); return !b || !bA || b.startsWith(bA) || bA.startsWith(b); };   // "Inter Debito" = "Inter"
+          const mesmaConta = l => mesmoBanco(l) && (!l.meio || l.meio === opc.meio);
+          const igual = l => !usados.has(l.id) && l.tipo === i.tipo && Math.abs(l.valor - i.valor) < 0.005 && Math.abs(diasEntre(l.data, i.data)) <= 1 && mesmaConta(l);
           const aMao = db.lancamentos.find(l => !l.origem && igual(l));
           if (aMao) { usados.add(aMao.id); Object.assign(aMao, { origem: i.origem, banco: aMao.banco || opc.banco, meio: aMao.meio || opc.meio, titular: aMao.titular || opc.titular, bruto: aMao.bruto || i.bruto }); ligados++; return; }
           const deArquivo = db.lancamentos.find(l => l.origem && !l.origem.startsWith('pluggy:') && igual(l));
           if (deArquivo) { usados.add(deArquivo.id); pulados++; return; }
           // Recomeço: o mesmo movimento que já existia (mesmo id do banco ou mesmo valor/tipo ±2 dias) volta com a sua descrição/categoria.
           const velho = antigos.find(l => !usadosAntigos.has(l.id) && l.origem === i.origem) ||
-            antigos.find(l => !usadosAntigos.has(l.id) && l.tipo === i.tipo && Math.abs(l.valor - i.valor) < 0.005 && Math.abs(diasEntre(l.data, i.data)) <= 2);
+            antigos.find(l => !usadosAntigos.has(l.id) && l.tipo === i.tipo && Math.abs(l.valor - i.valor) < 0.005 && Math.abs(diasEntre(l.data, i.data)) <= 2 && mesmaConta(l));
           if (velho) {
             usadosAntigos.add(velho.id);
             Object.assign(i, { desc: velho.desc, categoria: velho.categoria, fixo: !!velho.fixo, titular: opc.titular });
@@ -119,7 +124,9 @@ async function importarDoBanco(manual, opts = {}) {
             confirmarItem(i, t); n++; reaproveitados++;
             return;
           }
-          const sug = sugerir(i) || ML.sugerir({ ...i, ...opc }) || {};
+          // Pelo histórico (texto que identifica a outra parte) ou pelo modelo. Transferência nunca vem do modelo: só das regras abaixo.
+          let sug = sugerir(i);
+          if (!sug) { const m = ML.sugerir({ ...i, ...opc }); sug = m && m.categoria !== TRANSF ? m : {}; }
           if (sug.categoria && !i.entreCasa) i.categoria = sug.categoria;
           if (sug.subcategoria && !i.entreCasa) i.subcategoria = sug.subcategoria;
           if (sug.desc) i.desc = sug.desc + (i.parcela && !String(sug.desc).includes(`(${i.parcela}/`) ? ` (${i.parcela}/${i.parcelas})` : '');
@@ -130,15 +137,21 @@ async function importarDoBanco(manual, opts = {}) {
           // então o pagamento (saída na conta e "pagamento recebido" no cartão) vira transferência e não conta duas vezes no saldo.
           // Cartão que NÃO está no app: o pagamento continua sendo a despesa.
           const x = { ...i, meio: opc.meio, banco: opc.banco };
-          if ((ehPagamentoFatura(i) || ehFaturaLanc(x)) && (opc.meio === 'credito' || cartaoNoApp(bancoDaFatura(x), bancosCartao))) { i.categoria = TRANSF; porSubTransf(i, 'fatura'); }
+          // Só a regra estrita do pagamento da fatura (o nome de uma loja ou de quem mandou um Pix com "fatura" não basta).
+          if (ehFaturaLanc(x) && (opc.meio === 'credito' || cartaoNoApp(bancoDaFatura(x), bancosCartao))) { i.categoria = TRANSF; porSubTransf(i, 'fatura'); }
           // Pix no Crédito: o "crédito liberado" e o Pix que sai da conta se anulam (o gasto é a compra no cartão).
-          if (ehCreditoPixNoCredito(i) || (i.tipo === 'despesa' && opc.meio !== 'credito' && /^pix|pix enviado/.test(textoLanc(i)) &&
-            pixCred.some(pc => pc.data === i.data && Math.abs(pc.valor - i.valor) < 0.005))) { i.categoria = TRANSF; porSubTransf(i, 'pixcred'); }
+          // Cada "crédito liberado" anula um Pix só (o primeiro do mesmo dia e valor).
+          const parDoCred = i.tipo === 'despesa' && opc.meio !== 'credito' && /^pix|pix enviado/.test(textoLanc(i)) &&
+            pixCred.find(pc => !pixUsados.has(pc) && pc.data === i.data && Math.abs(pc.valor - i.valor) < 0.005);
+          if (parDoCred) pixUsados.add(parDoCred);
+          if (i.pixCredBanco || parDoCred) { i.categoria = TRANSF; porSubTransf(i, 'pixcred'); }
           confirmarItem(i, t); n++;
         });
         lembrarConta(c, opc, hoje());
+        // Salva conta por conta: se o outro aparelho mandar novidades no meio (a próxima conta pode demorar), nada se perde.
+        if (n > nAntes || ligados > ligAntes) salvar();
         // Pix da conta que entrou numa importação anterior e só agora ganhou o "crédito liberado".
-        pixCred.forEach(pc => { const par = pixDaContaDoCredito({ ...pc, banco: opc.banco }, db.lancamentos); if (par) { par.categoria = TRANSF; porSubTransf(par, 'pixcred'); } });
+        pixCred.filter(pc => !pixUsados.has(pc)).forEach(pc => { const par = pixDaContaDoCredito({ ...pc, banco: opc.banco, contaPluggy: c.id }, db.lancamentos); if (par) { par.categoria = TRANSF; porSubTransf(par, 'pixcred'); } });
       } catch (e) { erros.push(`${nomeContaPl(c)}: ${msgErroPonte(e)}`); }
     }
   } catch (e) { erros.push(msgErroPonte(e)); }
@@ -146,7 +159,7 @@ async function importarDoBanco(manual, opts = {}) {
   importando = false;
   if (n || ligados) { salvar(); reagir('feliz', n ? `${n} lançamento${n > 1 ? 's' : ''} do banco! 🏦` : 'Conferi com o banco ✓'); }
   if (manual) alert(erros.length && !n ? 'Não consegui importar: ' + erros.join(' · ')
-    : `${n ? `${n} lançamento${n > 1 ? 's' : ''} novo${n > 1 ? 's' : ''} do banco.` : 'Nada novo no banco.'}${reaproveitados ? ` ${reaproveitados} com a descrição e a categoria que você já tinha dado.` : ''}${pendentes ? `\n\n${pendentes} transaç${pendentes === 1 ? 'ão ainda pendente' : 'ões ainda pendentes'} no banco: entram quando forem efetivadas.` : ''}${!n && bancoAtualizadoEm() ? `\n\nO banco foi atualizado pela Pluggy em ${bancoAtualizadoEm()}. Movimentações mais novas que isso ainda não chegaram (o Meu Pluggy atualiza 1x por dia); para adiantar, atualize a conexão no meu.pluggy.ai e toque de novo em "Atualizar do banco".` : ''}${ligados ? ` ${ligados} que você já tinha lançado foram ligados ao banco.` : ''}${erros.length ? '\n\nAlgumas contas falharam: ' + erros.join(' · ') : ''}`);
+    : `${n ? `${n} lançamento${n > 1 ? 's' : ''} novo${n > 1 ? 's' : ''} do banco.` : 'Nada novo no banco.'}${reaproveitados ? ` ${reaproveitados} com a descrição e a categoria que você já tinha dado.` : ''}${pendentes ? `\n\n${pendentes} transaç${pendentes === 1 ? 'ão ainda pendente' : 'ões ainda pendentes'} no banco: entram quando forem efetivadas.` : ''}${!n && bancoAtualizadoEm() ? `\n\nO banco foi atualizado pela Pluggy em ${bancoAtualizadoEm()}. Movimentações mais novas que isso ainda não chegaram (o Meu Pluggy atualiza 1x por dia); para adiantar, atualize a conexão no meu.pluggy.ai e toque de novo em "Atualizar do banco".` : ''}${ligados ? ` ${ligados} que você já tinha lançado foram ligados ao banco.` : ''}${pulados ? ` ${pulados} já estava${pulados > 1 ? 'm' : ''} lançado${pulados > 1 ? 's' : ''} por extrato (mesmo banco, valor e dia) e não entr${pulados > 1 ? 'aram' : 'ou'} de novo.` : ''}${erros.length ? '\n\nAlgumas contas falharam: ' + erros.join(' · ') : ''}`);
   if (['inicio', 'financas', 'extratos', 'dados'].includes(ui.aba)) renderSeguro();
 }
 const botaoPluggy = (cls = 'btn') => pluggyPronta() ? `<button class="${cls}" data-a="pluggyImportar" ${importando ? 'disabled' : ''}>${importando ? '⏳ Importando…' : '🔄 Atualizar do banco'}</button>` : '';
@@ -242,6 +255,8 @@ async function transacoesDaConta(conta, opc, de, ate) {
     if (x.catBanco) i.catBanco = x.catBanco;
     if (x.cnae) i.cnae = x.cnae;
     i.contaPluggy = conta.id;
+    // "Crédito liberado - Pix no Crédito": só o texto do próprio banco, sem pagador de fora (o nome de quem manda um Pix não vale).
+    i.pixCredBanco = i.tipo === 'receita' && !x.nome && /pix no credito|credito liberado/.test(semAcentoApp(x.bruto || ''));
     // Sem histórico nem regra (ficou "Outros"): usa a categoria que o banco/Pluggy deu, se existir no app.
     if (i.estado !== 'duplicado' && i.categoria === 'Outros') { const c = categoriaDoBanco(x, i.tipo); if (c) i.categoria = c; }
   });
@@ -257,9 +272,6 @@ function lembrarConta(conta, opc, ate) {
   gravarMemPluggy(mem);
   if (cacheBancos?.novas?.[conta.id]) { delete cacheBancos.novas[conta.id]; gravarCacheBancos(cacheBancos); }
 }
-// Pagamento de fatura: os avisos do Extrato.preparar ("Pagamento da/de fatura") ou o texto do banco.
-const ehPagamentoFatura = i => (i.avisos || []).some(a => /fatura/i.test(a)) ||
-  /pagamento (de |da )?fatura|pgto fatura|pagto fatura|fatura (do )?cart/.test(semAcentoApp(`${i.bruto} ${i.desc}`));
 
 /* ---------- conversão de uma transação da Pluggy ---------- */
 // Data da Pluggy (ISO) → dia em Brasília. Meia-noite UTC exata = data sem horário (usa o próprio dia).
