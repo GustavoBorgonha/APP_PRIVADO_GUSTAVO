@@ -210,7 +210,7 @@
     const out = itens.map((it, i) => {
       const texto = semAcento(`${it.memo} ${it.nome} ${it.categoriaArquivo || ''}`);
       const antigo = jaImportado.get(it.origem);   // já está nas finanças: mostra como foi lançado
-      const desc = antigo ? antigo.desc : descricao(it);
+      let desc; try { desc = antigo ? antigo.desc : descricao(it); } catch (e) { desc = String(it.memo || it.nome || 'Movimento').slice(0, 80); }   // um texto estranho não trava o extrato
       const regras = it.tipo === 'receita' ? REGRAS_RECEITA : REGRAS_DESPESA;
       // Nome de um de vocês (primeiro + último nome) no movimento: Pix entre as suas contas ou entre o casal = transferência.
       // Só em Pix/TED/DOC/transferência e só no nome da outra parte (não no nome de uma loja ou no texto todo).

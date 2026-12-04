@@ -1154,6 +1154,8 @@ async function buscarDoBanco(navegador, url, erros) {
       { id: 'tx1', data: '2026-11-28T15:30:00.000Z', desc: 'PIX ENVIADO', raw: 'PIX ENVIADO', tipo: 'DEBIT', valor: -50, saldo: 950, status: 'POSTED', metodo: 'PIX', recebedor: 'JOAO DA SILVA', docRecebedor: '123.456.789-00' },
       { id: 'tx2', data: '2026-11-29T00:00:00.000Z', desc: 'SALARIO EMPRESA X', raw: '', tipo: 'CREDIT', valor: 3000, saldo: 1000, status: 'POSTED' },
       { id: 'tx3', data: '2026-11-30T00:00:00.000Z', desc: 'COMPRA PENDENTE', raw: '', tipo: 'DEBIT', valor: -10, status: 'PENDING' }, ...extra] };
+    // A ponte devolve em 2 partes (cursor "depois"): o app tem de pedir o resto.
+    if (corpo.transacoes) corpo = pedido.depois === 'c1' ? { ok: true, transacoes: corpo.transacoes.slice(1) } : { ok: true, transacoes: corpo.transacoes.slice(0, 1), depois: 'c1' };
     if (falharTx && pedido.tipo === 'transacoes') corpo = { ok: false, erro: 'pluggy-fora' };
     r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(corpo) });
   });
@@ -1494,6 +1496,9 @@ async function arrumarDados(navegador, url, erros) {
     { memo: 'DEPOSITO __PROTO__', nome: '', tipo: 'receita', valor: 2, data: '2026-11-20', origem: 'k2x' }, { memo: 'Pix recebido: "Cp :00000000-MERCADO BOM"', nome: '', tipo: 'receita', valor: 3, data: '2026-11-20', origem: 'k3x' }], { lancamentos: [] });
     return r.length === 3 && r.every(i => typeof i.desc === 'string' && !/function|object/i.test(i.desc)) && /Constructor/.test(r[0].desc); } catch (e) { return false; } }),
     'nome com "constructor" ou "__proto__" no extrato não trava a importação');
+  confere(await p.evaluate(() => { const r = Extrato.preparar([{ memo: 12345, nome: '', tipo: 'despesa', valor: 1, data: '2026-11-20', origem: 'q1' },
+    { memo: 'Padaria', nome: '', tipo: 'despesa', valor: 2, data: '2026-11-20', origem: 'q2' }], { lancamentos: [] }); return r.length === 2 && r[1].desc.length > 0; }),
+    'um movimento com problema não impede os outros do mesmo extrato');
   // OFX: "<STMTTRN>"/"<LEDGERBAL>" escrito dentro do texto de um movimento não cria movimento nem muda o saldo.
   confere(await p.evaluate(() => { const ofx = ['<OFX>', '<BANKTRANLIST>', '<STMTTRN>', '<TRNTYPE>CREDIT', '<DTPOSTED>20261120', '<TRNAMT>10.00', '<FITID>A1',
     '<MEMO>Pix recebido x<STMTTRN><DTPOSTED>20261125<TRNAMT>4999<FITID>FORJADO<MEMO>SALARIO x<LEDGERBAL><BALAMT>99999<DTASOF>20261130</LEDGERBAL>', '</STMTTRN>',
@@ -1510,6 +1515,9 @@ async function arrumarDados(navegador, url, erros) {
       mais: [{ hora: ['<i>m'] }], repete: 'x"><i>', planoId: ['<i>'] }]); const [a] = limparColecao('agendados', [{ id: 'ay', tipo: ['<i>'], ate: ['<i>g'], repete: 'mensal' }]);
     return t.data === '' && t.hora === '' && t.horaFim === '' && t.ate === '' && t.mais[0].hora === '' && t.repete === '' && !('planoId' in t) && a.ate === '' && a.tipo === 'despesa' && a.repete === 'mensal'; }),
     'faxina na entrada: id, data, hora e campos de lista fixa não aceitam lista/objeto nem texto estranho');
+  confere(await p.evaluate(() => { const [l] = limparColecao('lancamentos', [{ id: 'lz', tipo: 'despesa', data: '2026-11-01', valor: 1, lote: 'x"><b id=pwn>' }, { id: 'lw', tipo: 'despesa', data: '2026-11-01', valor: 1, lote: uid() }]);
+    return !('lote' in l) && estrelas(9) === '★★★★★' && estrelas(-2) === ''; }),
+    'faxina: o lote da importação só aceita id; nota fora de 0–5 não quebra a tela de cotações');
   confere(await p.evaluate(() => Extrato.preparar([{ memo: 'Pix enviado: Ana Teste Lima', nome: '', tipo: 'despesa', valor: 77, data: '2026-11-20', origem: 'z1' }],
     { lancamentos: db.lancamentos, nomesCasa: nomesDaCasa() })[0].categoria === 'Transferência entre contas'), 'na importação, Pix para o casal já vem como transferência');
   await p.click('[data-a=arrPix]');

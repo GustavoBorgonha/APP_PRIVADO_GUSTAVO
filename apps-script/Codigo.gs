@@ -736,8 +736,12 @@ function pluggyTransacoes(p) {
   if (!minhas.some(function (a) { return a.id === conta; })) return { ok: false, erro: 'Conta não encontrada nos itens da Pluggy configurados.' };
   const data = function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : ''; };
   let q = 'v2/transactions?accountId=' + encodeURIComponent(conta) + (data(p.de) ? '&dateFrom=' + p.de : '') + (data(p.ate) ? '&dateTo=' + p.ate : '');
+  // Continuação: o app manda de volta o cursor que recebeu ("depois") quando a busca anterior parou no limite de páginas.
+  const cursor = /^[\w.%=-]{1,300}$/.test(String(p.depois || '')) ? String(p.depois) : '';
+  if (cursor) q += '&after=' + cursor;
   const lista = [];
-  for (let pag = 0; pag < 60; pag++) {
+  let depois = '';
+  for (let pag = 0; pag < 25; pag++) {
     const j = pluggyGet(q);
     (j.results || []).forEach(function (t) {
       const pd = t.paymentData || {}, cc = t.creditCardMetadata || {};
@@ -750,9 +754,12 @@ function pluggyTransacoes(p) {
         categoria: t.category || '', cnae: (t.merchant || {}).cnae || '', ramo: (t.merchant || {}).category || '' });
     });
     const m = j.next && /[?&]after=([^&]+)/.exec(j.next);
-    if (!m) break;
+    if (!m) { depois = ''; break; }
+    depois = m[1];
     q = q.replace(/&after=[^&]*/, '') + '&after=' + m[1];
   }
+  // Parou no limite de páginas com mais por vir: devolve o cursor (o app pede o resto) e ainda não marca como visto.
+  if (depois) return { ok: true, transacoes: lista, depois: depois };
   // O app levou as transações desta conta até agora: o aviso diário passa a contar só as que chegarem depois.
   if (p.marcar) {
     const props = PropertiesService.getScriptProperties();

@@ -104,7 +104,8 @@ async function importarDoBanco(manual, opts = {}) {
         pendentes += r.pendentes || 0;
         const t = { ...opc, lote, arquivo, em: hoje(), meta: r.meta };
         const pixCred = r.itens.filter(i => i.estado === 'pendente' && i.pixCredBanco), pixUsados = new Set();
-        r.itens.filter(i => i.estado === 'pendente').forEach(i => {
+        // Um movimento com problema não pode travar a conta inteira (nem as próximas importações): pula e avisa.
+        r.itens.filter(i => i.estado === 'pendente').forEach(i => { try {
           // Mesmo movimento: tipo, valor e ±1 dia — e, quando o lançamento diz de que banco/meio é, o mesmo banco e meio
           // (um gasto de outra conta com o mesmo valor não pode "engolir" o movimento do banco).
           const bA = semAcentoApp(opc.banco || ''), mesmoBanco = l => { const b = semAcentoApp(l.banco); return !b || !bA || b.startsWith(bA) || bA.startsWith(b); };   // "Inter Debito" = "Inter"
@@ -148,7 +149,8 @@ async function importarDoBanco(manual, opts = {}) {
           if (parDoCred) pixUsados.add(parDoCred);
           if (i.pixCredBanco || parDoCred) { i.categoria = TRANSF; porSubTransf(i, 'pixcred'); }
           confirmarItem(i, t); n++;
-        });
+        } catch (e) { console.error(e); erros.push(`${nomeContaPl(c)}: um movimento de ${fmtData(i.data)} (${brl(i.valor)}) não pôde ser lido — lance à mão se precisar`); } });
+        if (r.ruins) erros.push(`${nomeContaPl(c)}: ${r.ruins} movimento(s) do banco em formato inesperado ficaram de fora`);
         lembrarConta(c, opc, hoje());
         // Salva conta por conta: se o outro aparelho mandar novidades no meio (a próxima conta pode demorar), nada se perde.
         if (n > nAntes || ligados > ligAntes) salvar();
@@ -262,9 +264,20 @@ function mudouConfigBanco(el) {
   return false;
 }
 async function transacoesDaConta(conta, opc, de, ate) {
-  const j = await chamarPonte({ acao: 'pluggy', tipo: 'transacoes', conta: conta.id, de, ate, marcar: ate >= hoje() }, 90000);
-  const todas = j.transacoes || [], efetivadas = todas.filter(t => t.status !== 'PENDING');
-  const lidos = efetivadas.map((t, i) => itemDaPluggy(t, i, conta));
+  // A ponte busca em partes (limite de páginas por chamada): enquanto ela devolver "depois", pede o resto.
+  // Se não terminar, dá erro — assim o "até onde já importei" da conta não avança por cima do que faltou.
+  const todas = [];
+  let depois = '';
+  for (let parte = 0; ; parte++) {
+    if (parte >= 20) throw new Error('muitas transações nesse período; tente de novo com um período menor');
+    const j = await chamarPonte({ acao: 'pluggy', tipo: 'transacoes', conta: conta.id, de, ate, marcar: ate >= hoje(), depois }, 90000);
+    todas.push(...(j.transacoes || []));
+    depois = typeof j.depois === 'string' ? j.depois : '';
+    if (!depois) break;
+  }
+  const efetivadas = todas.filter(t => t.status !== 'PENDING');
+  let ruins = 0;
+  const lidos = efetivadas.map((t, i) => { try { return itemDaPluggy(t, i, conta); } catch (e) { console.error(e); ruins++; return null; } }).filter(Boolean);
   const itens = lidos.length ? Extrato.preparar(lidos, { ...opc, lancamentos: db.lancamentos, meuNome: App.usuario?.nome, nomesCasa: nomesDaCasa(), categorias: listaCategorias().map(c => c.nome) }) : [];
   const porOrigem = new Map(lidos.map(x => [x.origem, x]));
   itens.forEach(i => {
@@ -282,7 +295,7 @@ async function transacoesDaConta(conta, opc, de, ate) {
   const agora = new Date();
   const meta = { agencia: '', conta: conta.numero || '', geradoEm: hoje(), geradoHora: agora.toTimeString().slice(0, 5),
     saldoFinal: conta.tipo === 'BANK' && typeof conta.saldo === 'number' ? conta.saldo : null, saldoData: conta.tipo === 'BANK' ? hoje() : '' };
-  return { itens, meta, pendentes: todas.length - efetivadas.length };
+  return { itens, meta, pendentes: todas.length - efetivadas.length, ruins };
 }
 function lembrarConta(conta, opc, ate) {
   const mem = lerMemPluggy();

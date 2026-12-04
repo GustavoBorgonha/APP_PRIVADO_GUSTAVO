@@ -61,7 +61,7 @@ function linkContato(txt) {
   if (dig.length >= 10) return `<a href="tel:+${dig.length <= 11 ? '55' + dig : dig}">📞 ${esc(t)}</a>`;
   return esc(t);
 }
-const estrelas = n => n ? '★'.repeat(n) + '☆'.repeat(5 - n) : '';
+const estrelas = v => { const n = Math.max(0, Math.min(5, Math.round(+v) || 0)); return n ? '★'.repeat(n) + '☆'.repeat(5 - n) : ''; };
 const pillStatus = s => `<span class="cot-st st-${(STATUS_COT[s] || STATUS_COT.contatar).cor}">${(STATUS_COT[s] || STATUS_COT.contatar).nome}</span>`;
 
 /* ---------- telas ---------- */

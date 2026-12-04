@@ -304,7 +304,10 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   nome no campo da outra parte; histórico ignora texto genérico (`textoGenerico`: "PIX ENVIADO"…) e o `ML` nunca sugere transferência.
   **Auditoria 2 (dez/2026):** `fmtData` só mostra data de verdade (AAAA-MM-DD/AAAA-MM; o resto vira ''), e a faxina valida as datas da lista
   `compras` do produto e os valores de `vistos` das tarefas. Em `limpo`, id/data/hora e campos de lista fixa (`CAMPOS_PALAVRA`: tipo, meio,
-  repete, status, natureza, modelo, estado) nunca aceitam lista/objeto, e os de lista fixa só aceitam uma palavra simples. `ACENTOS` do extrato é um `Map` (texto com "constructor"/"__proto__" travava a
+  repete, status, natureza, modelo, estado) nunca aceitam lista/objeto, e os de lista fixa só aceitam uma palavra simples.
+  `CAMPOS_ID` (id, lote) + chaves terminadas em "Id" só aceitam `ID_OK`. Importação do banco: um movimento com problema é pulado e vira aviso
+  (não trava a conta); a ponte busca até 25 páginas por chamada e devolve `depois` (cursor) quando há mais — o app pede o resto (até 20 vezes)
+  e só então avança o `ate`; a ponte só marca `pluggyVisto` quando a busca termina. `ACENTOS` do extrato é um `Map` (texto com "constructor"/"__proto__" travava a
   importação). OFX: só vale `<STMTTRN>` sem texto de movimento antes na mesma linha, e o saldo é o ÚLTIMO `<LEDGERBAL>` (o banco deveria escapar
   "<", mas não dá para conferir). Importação do banco: "mesma conta" também compara titular e `contaPluggy`; "Apagar e recomeçar" fica
   desligado enquanto importa, só apaga depois de falar com o banco e devolve os antigos se a importação falhar.

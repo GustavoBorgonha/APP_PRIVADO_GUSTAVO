@@ -85,4 +85,14 @@ vm.runInContext("guardarGrande('tarefas', { pessoas: [{ id: 'p1', nome: 'A' }], 
 ok(JSON.stringify(vm.runInContext('destinosCasa(' + props.tgChats + ')', ctx)) === '[111]', 'resumo e aviso do banco vão só para pessoas cadastradas');
 ok(vm.runInContext("semFormula('=IMPORTXML(1)')", ctx) === "'=IMPORTXML(1)" && vm.runInContext("semFormula('25/12/2026')", ctx) === '25/12/2026', 'planilha de cidades: texto que vira fórmula ganha um \' na frente');
 ok(vm.runInContext("horarioTxt({ hora: '<b>x</b>', mais: [{ hora: '09:00' }] })", ctx) === 'às 09:00', 'horário fora do formato não entra no HTML do Telegram');
+// Pluggy: a busca para no limite de páginas e devolve o cursor; só marca como visto quando termina.
+ctx.itensPluggy = () => ['it1']; ctx.contasDoItem = () => [{ id: 'acc' }];
+let pedidosPl = [], fimEm = 1e9;
+ctx.pluggyGet = q => { pedidosPl.push(q); const n = pedidosPl.length; return { results: [{ id: 't' + n, date: '2026-11-01', type: 'DEBIT', amount: -1 }], next: n < fimEm ? 'v2/transactions?accountId=acc&after=c' + n : null }; };
+delete props.pluggyVisto;
+let rp = ctx.pluggyTransacoes({ conta: 'acc', marcar: true });
+ok(rp.ok && rp.transacoes.length === 25 && rp.depois === 'c25' && !props.pluggyVisto, 'Pluggy: no limite de páginas a ponte devolve o cursor e ainda não marca como visto');
+fimEm = 27; rp = ctx.pluggyTransacoes({ conta: 'acc', marcar: true, depois: rp.depois });
+ok(pedidosPl[25].includes('&after=c25') && !rp.depois && rp.transacoes.length === 2 && props.pluggyVisto && JSON.parse(props.pluggyVisto).acc, 'Pluggy: com o cursor busca o resto e marca como visto só no fim');
+ok(ctx.pluggyTransacoes({ conta: 'acc', depois: 'x&accountId=outra' }).ok && pedidosPl[pedidosPl.length - 1].indexOf('outra') < 0, 'Pluggy: cursor estranho é ignorado');
 if (!process.exitCode) console.log('\nPonte: tudo certo ✅');

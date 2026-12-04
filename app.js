@@ -96,12 +96,14 @@ const CAMPOS_DATA = new Set(['data', 'ate', 'inicio', 'dataAlvo', 'dataFim', 'da
 const CAMPOS_HORA = new Set(['hora', 'horaFim']);
 const CAMPOS_NUM = new Set(['valor', 'previsto', 'pago', 'meta', 'saldoBanco', 'loteSaldo', 'parcela', 'parcelas', 'nota', 'seq']);
 const CAMPOS_CHAVE_ID = new Set(['feitos', 'vistos', 'diasRoteiro']);   // objetos cujas chaves são datas ou ids
+// Ids guardados com outro nome (o lote da importação vai em data-v na tela de Extratos).
+const CAMPOS_ID = new Set(['id', 'lote']);
 // Campos "de lista fixa" (as telas usam como classe/atributo): só uma palavra simples.
 const CAMPOS_PALAVRA = new Set(['tipo', 'meio', 'repete', 'status', 'natureza', 'modelo', 'estado']);
 function limpo(v, chave, nivel = 0) {
   if (nivel > 12) return undefined;
   // id, data, hora e campos de lista fixa: lista/objeto nunca passa (um ["<código>"] viraria texto na tela).
-  const ehId = chave === 'id' || /Id$/.test(chave);
+  const ehId = CAMPOS_ID.has(chave) || /Id$/.test(chave);
   if ((ehId || CAMPOS_DATA.has(chave) || CAMPOS_HORA.has(chave) || CAMPOS_PALAVRA.has(chave)) && v && typeof v === 'object') return ehId ? undefined : '';
   if (CAMPOS_PALAVRA.has(chave) && typeof v === 'string' && !/^[\w-]{0,30}$/.test(v)) return '';
   if (Array.isArray(v)) return v.map(x => limpo(x, chave === 'para' ? 'id' : chave === 'compras' ? 'data' : '', nivel + 1)).filter(x => x !== undefined && !(chave === 'compras' && x === ''));
@@ -116,7 +118,7 @@ function limpo(v, chave, nivel = 0) {
     return o;
   }
   if (typeof v === 'string') {
-    if (chave === 'id' || /Id$/.test(chave)) return ID_OK.test(v) ? v : undefined;
+    if (CAMPOS_ID.has(chave) || /Id$/.test(chave)) return ID_OK.test(v) ? v : undefined;
     if (CAMPOS_DATA.has(chave) && v && !DATA_OK.test(v) && !/^\d{4}-\d{2}-\d{2}T[\d:.]+Z?$/.test(v)) return '';
     if (CAMPOS_HORA.has(chave) && v && !HORA_OK.test(v)) return '';
     if (CAMPOS_NUM.has(chave)) return Number.isFinite(Number(v)) ? Number(v) : 0;
@@ -1017,7 +1019,7 @@ function vExtratos() {
       const rec = soma(g.itens.filter(l => l.tipo === 'receita'), l => l.valor), des = soma(g.itens.filter(l => l.tipo === 'despesa'), l => l.valor);
       const aberto = ui.lote === g.id;
       return `<div class="card lote ${aberto ? 'aberto' : ''}">
-        <div class="lote-cab" data-a="abrirLote" data-v="${g.id}" role="button" tabindex="0" aria-expanded="${aberto}">
+        <div class="lote-cab" data-a="abrirLote" data-v="${esc(g.id)}" role="button" tabindex="0" aria-expanded="${aberto}">
           <span class="mov-ic">${g.meio === 'credito' ? '💳' : '🏦'}</span>
           <span class="mov-txt"><strong>${esc(g.banco || 'Banco não informado')} · ${meioRot(g.meio)}${g.titular ? ` <span class="titular">${esc(g.titular)}</span>` : ''}</strong>
             <small>${esc(g.arquivo)}</small>${infoExtrato(g.meta) ? `<small>${infoExtrato(g.meta)}</small>` : ''}
@@ -1032,7 +1034,7 @@ function vExtratos() {
           </div>
           <div class="movs">${g.itens.slice().sort((a, b) => b.data.localeCompare(a.data)).map(l => itemExtrato(l, { data: true })).join('')}</div>
           <div class="acoes" style="justify-content:flex-end;margin-top:10px">
-            <button class="btn perigo" data-a="desfazerLote" data-v="${g.id}">Cancelar importação</button></div>
+            <button class="btn perigo" data-a="desfazerLote" data-v="${esc(g.id)}">Cancelar importação</button></div>
         </div>` : ''}
       </div>`;
     }).join('')
