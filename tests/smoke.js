@@ -1506,6 +1506,10 @@ async function arrumarDados(navegador, url, erros) {
   confere(await p.evaluate(() => { const c = limparColecao('compras', [{ id: 'pz', nome: 'Pão', compras: ['2026-11-01', '<b>x</b>'] }]); const t = limparColecao('tarefas', [{ id: 'tz', titulo: 'a', vistos: { ab: '<i>', cd: '2026-11-02T10:00:00.000Z' } }]);
     return c[0].compras.length === 1 && t[0].vistos.ab === '' && t[0].vistos.cd.startsWith('2026'); }),
     'faxina na entrada: datas das compras e dos "vistos" das tarefas só aceitam data');
+  confere(await p.evaluate(() => { const [t] = limparColecao('tarefas', [{ id: 'ty', titulo: 'a', data: ['<i>d'], hora: ['<i>h'], horaFim: ['<i>f'], ate: { x: '<i>' },
+      mais: [{ hora: ['<i>m'] }], repete: 'x"><i>', planoId: ['<i>'] }]); const [a] = limparColecao('agendados', [{ id: 'ay', tipo: ['<i>'], ate: ['<i>g'], repete: 'mensal' }]);
+    return t.data === '' && t.hora === '' && t.horaFim === '' && t.ate === '' && t.mais[0].hora === '' && t.repete === '' && !('planoId' in t) && a.ate === '' && a.tipo === 'despesa' && a.repete === 'mensal'; }),
+    'faxina na entrada: id, data, hora e campos de lista fixa não aceitam lista/objeto nem texto estranho');
   confere(await p.evaluate(() => Extrato.preparar([{ memo: 'Pix enviado: Ana Teste Lima', nome: '', tipo: 'despesa', valor: 77, data: '2026-11-20', origem: 'z1' }],
     { lancamentos: db.lancamentos, nomesCasa: nomesDaCasa() })[0].categoria === 'Transferência entre contas'), 'na importação, Pix para o casal já vem como transferência');
   await p.click('[data-a=arrPix]');

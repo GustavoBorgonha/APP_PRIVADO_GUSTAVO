@@ -96,8 +96,14 @@ const CAMPOS_DATA = new Set(['data', 'ate', 'inicio', 'dataAlvo', 'dataFim', 'da
 const CAMPOS_HORA = new Set(['hora', 'horaFim']);
 const CAMPOS_NUM = new Set(['valor', 'previsto', 'pago', 'meta', 'saldoBanco', 'loteSaldo', 'parcela', 'parcelas', 'nota', 'seq']);
 const CAMPOS_CHAVE_ID = new Set(['feitos', 'vistos', 'diasRoteiro']);   // objetos cujas chaves são datas ou ids
+// Campos "de lista fixa" (as telas usam como classe/atributo): só uma palavra simples.
+const CAMPOS_PALAVRA = new Set(['tipo', 'meio', 'repete', 'status', 'natureza', 'modelo', 'estado']);
 function limpo(v, chave, nivel = 0) {
   if (nivel > 12) return undefined;
+  // id, data, hora e campos de lista fixa: lista/objeto nunca passa (um ["<código>"] viraria texto na tela).
+  const ehId = chave === 'id' || /Id$/.test(chave);
+  if ((ehId || CAMPOS_DATA.has(chave) || CAMPOS_HORA.has(chave) || CAMPOS_PALAVRA.has(chave)) && v && typeof v === 'object') return ehId ? undefined : '';
+  if (CAMPOS_PALAVRA.has(chave) && typeof v === 'string' && !/^[\w-]{0,30}$/.test(v)) return '';
   if (Array.isArray(v)) return v.map(x => limpo(x, chave === 'para' ? 'id' : chave === 'compras' ? 'data' : '', nivel + 1)).filter(x => x !== undefined && !(chave === 'compras' && x === ''));
   if (v && typeof v === 'object') {
     const o = {};

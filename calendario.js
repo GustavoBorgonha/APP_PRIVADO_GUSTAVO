@@ -55,7 +55,8 @@ function proximaData(t, de = hoje()) {
 const horariosDe = t => [{ hora: t.hora || '', horaFim: t.horaFim || '' }, ...(t.mais || [])].filter(h => h.hora);
 function horarioTxt(t) {
   const hs = horariosDe(t); if (!hs.length) return '';
-  const um = h => h.horaFim ? (hs.length > 1 ? h.hora + '–' + h.horaFim : 'das ' + h.hora + ' às ' + h.horaFim) : (hs.length > 1 ? h.hora : 'às ' + h.hora);
+  const um = x => { const h = { hora: esc(String(x.hora)), horaFim: x.horaFim ? esc(String(x.horaFim)) : '' };   // texto vai para o HTML
+    return h.horaFim ? (hs.length > 1 ? h.hora + '–' + h.horaFim : 'das ' + h.hora + ' às ' + h.horaFim) : (hs.length > 1 ? h.hora : 'às ' + h.hora); };
   return hs.map(um).join(' e ');
 }
 const soLembrete = t => !!t.soLembrete;
@@ -256,11 +257,11 @@ function modalTarefa(t, dataInicial, pre) {
       <div class="full cal-dias" ${rep === 'semanal' ? '' : 'hidden'}><span class="rotulo">Em quais dias</span>
         <span class="cal-atalhos"><button type="button" class="link" data-dias="1,2,3,4,5">Seg a sex</button><button type="button" class="link" data-dias="0,6">Fim de semana</button><button type="button" class="link" data-dias="0,1,2,3,4,5,6">Todos</button></span>
         <div class="cal-para">${SEMANA.map((n, i) => `<label class="escolha"><input type="checkbox" name="dias" value="${i}" ${(t.dias || []).includes(i) ? 'checked' : ''}><span><b>${n}</b></span></label>`).join('')}</div></div>
-      <label><span class="cal-rot-data">${rep === 'nao' ? 'Dia' : 'Começa em'}</span><input name="data" type="date" required value="${t.data || ''}"></label>
-      <label class="cal-ate" ${rep === 'nao' ? 'hidden' : ''}>Até (vazio = sem fim)<input name="ate" type="date" value="${t.ate || ''}">
+      <label><span class="cal-rot-data">${rep === 'nao' ? 'Dia' : 'Começa em'}</span><input name="data" type="date" required value="${esc(t.data || '')}"></label>
+      <label class="cal-ate" ${rep === 'nao' ? 'hidden' : ''}>Até (vazio = sem fim)<input name="ate" type="date" value="${esc(t.ate || '')}">
         <span class="cal-atalhos"><button type="button" class="link" data-mais="1">+1 ano</button><button type="button" class="link" data-mais="5">+5 anos</button><button type="button" class="link" data-mais="10">+10 anos</button></span></label>
-      <label>Hora (início)<input name="hora" type="time" required value="${t.hora || ''}"></label>
-      <label>Até às (opcional, faz um período)<input name="horaFim" type="time" value="${t.horaFim || ''}"></label>
+      <label>Hora (início)<input name="hora" type="time" required value="${esc(t.hora || '')}"></label>
+      <label>Até às (opcional, faz um período)<input name="horaFim" type="time" value="${esc(t.horaFim || '')}"></label>
       <div class="full cal-mais">${(t.mais || []).map(linhaHorario).join('')}</div>
       <div class="full" style="margin-top:-4px"><button type="button" class="link" data-addh>+ Outro horário no mesmo dia</button></div>
       <label class="full cal-check"><input type="checkbox" name="soLembrete" ${t.soLembrete ? 'checked' : ''}><span>🔔 <b>Só lembrete</b>: não precisa marcar como feito (ex.: horário de trabalho)</span></label>

@@ -248,7 +248,7 @@ function cartaoModelos() {
     ${a ? `<div class="rolagem"><table class="tabela ml-tabela">
         <thead><tr><th>Modelo</th><th class="num">Acerto geral</th><th class="num">Acerto em novos</th><th class="num">Certa entre 3</th></tr></thead>
         <tbody>${linhas}</tbody></table></div>
-      <p class="muted small">Avaliado em ${fmtData(a.em.slice(0, 10))} com ${a.n} lançamentos e ${a.categorias} categorias; ${a.novos} deles eram de estabelecimentos
+      <p class="muted small">Avaliado em ${fmtData(a.em)} com ${+a.n || 0} lançamentos e ${+a.categorias || 0} categorias; ${+a.novos || 0} deles eram de estabelecimentos
         "novos" (a regra não tinha o que sugerir). ${lim && lim.acerto !== null ? `Na triagem, o modelo só sugere com confiança de pelo menos <b>${Math.round(a.limiar * 100)}%</b>:
         nos testes, acertou <b>${pct(lim.acerto)}</b> dessas vezes e deu sugestão para ${pct(lim.cobertura)} dos novos.` : ''}
         ${desatualizada ? '<br>⚠️ Entraram lançamentos novos desde a avaliação: avalie de novo para atualizar os números.' : ''}</p>
