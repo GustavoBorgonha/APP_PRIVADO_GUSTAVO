@@ -1528,6 +1528,8 @@ async function arrumarDados(navegador, url, erros) {
   confere(await p.evaluate(() => { const t = limparTriagem({ itens: [], meta: { saldoFinal: 10, saldoData: '<img src=x id=pwnt>', geradoEm: '<b>', gerado: 5 } });
     return t.meta.saldoData === '' && t.meta.geradoEm === '' && !/<img|<b>/.test(infoExtrato(t.meta)) && !/<img/.test(infoExtrato({ saldoFinal: 1, saldoData: '<img src=x>' })); }),
     'triagem salva na nuvem: data do saldo e data do extrato só aceitam data (nada de HTML na tela)');
+  confere(await p.evaluate(() => { const t = limparTriagem({ itens: [{ id: 'i1', tipo: 'despesa', valor: 1, data: '2026-11-01', avisos: 'texto' }] }); return Array.isArray(t.itens[0].avisos); }),
+    'triagem salva na nuvem: avisos que não são lista viram lista vazia');
   confere(await p.evaluate(() => Extrato.preparar([{ memo: 'Pix enviado: Ana Teste Lima', nome: '', tipo: 'despesa', valor: 77, data: '2026-11-20', origem: 'z1' }],
     { lancamentos: db.lancamentos, nomesCasa: nomesDaCasa() })[0].categoria === 'Transferência entre contas'), 'na importação, Pix para o casal já vem como transferência');
   await p.click('[data-a=arrPix]');

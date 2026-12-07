@@ -145,7 +145,7 @@ function limparColecao(c, lista) {
     .map(x => { const l = LISTAS_COL[c]; if (!l) return x; const y = { ...x }; l.forEach(k => { if (!Array.isArray(y[k])) y[k] = []; }); return y; });
 }
 // Listas que as telas percorrem sem conferir: se faltarem (ou vierem como outra coisa), viram lista vazia.
-const LISTAS_COL = { planos: ['itens', 'aportes', 'tarefas'], cotacoes: ['componentes', 'campos', 'fornecedores'], compras: ['compras'] };
+const LISTAS_COL = { triagem: ['avisos'], planos: ['itens', 'aportes', 'tarefas'], cotacoes: ['componentes', 'campos', 'fornecedores'], compras: ['compras'] };
 const mesAtual = () => hoje().slice(0, 7);
 // Só formata o que é data de verdade (AAAA-MM-DD ou AAAA-MM): qualquer outra coisa guardada num campo de data vira '' —
 // a data vai direto para o HTML das telas, então não pode carregar texto livre.

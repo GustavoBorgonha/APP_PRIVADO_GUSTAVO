@@ -297,7 +297,7 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   não existe mais `EMAILS_PERMITIDOS`. **Faxina na entrada** (`limpo`/`limparColecao`/`limparDb`/`limparTriagem` em app.js): nuvem,
   backup, aparelho e triagem passam por ela — id fora de `[\w-]` descarta o registro, data/hora fora do formato viram '', valores
   viram número, `__proto__` some; data/hora que não é texto vira '' (inclusive `saldoData`/`geradoEm` da triagem) e id que não é texto some; listas que as telas percorrem
-  (`LISTAS_COL`: itens/aportes/tarefas do plano, componentes/campos/fornecedores da cotação, compras do produto) viram `[]` se faltarem.
+  (`LISTAS_COL`: itens/aportes/tarefas do plano, componentes/campos/fornecedores da cotação, compras do produto, avisos da triagem) viram `[]` se faltarem.
   `render()` tem `try/catch`: se uma tela quebrar por causa de um dado, mostra "⚠️ Esta tela não abriu" com volta ao Início em vez de ficar em branco. Filas guardadas só no aparelho levam o dono (`apg-dono`): de outra conta, pergunta antes de enviar.
   Planilha de cidades: a ponte grava com `semFormula`. Cartão de tarefa proposta pelo chat mostra todos os campos (`detalhesTarefaProposta`).
   **Importação automática não deixa texto de terceiros decidir transferência**: fatura só pela regra estrita (`ehFaturaLanc`, sem os
