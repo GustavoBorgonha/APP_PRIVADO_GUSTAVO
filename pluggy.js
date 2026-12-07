@@ -88,7 +88,7 @@ async function importarDoBanco(manual, opts = {}) {
   importando = true;
   gravarAuto({ ...antes, dia: hoje() });   // marca já: se falhar, tenta de novo amanhã (ou no botão)
   if (manual && ['inicio', 'financas', 'extratos', 'dados'].includes(ui.aba)) renderSeguro();
-  let n = 0, ligados = 0, pulados = 0, reaproveitados = 0, pendentes = 0; const erros = [], usadosAntigos = new Set();
+  let n = 0, ligados = 0, pulados = 0, reaproveitados = 0, pendentes = 0; const erros = [], usadosAntigos = new Set(), listaPend = [];
   try {
     await carregarBancos(true);
     if (cacheBancos.erro) throw new Error(cacheBancos.erro);
@@ -102,6 +102,7 @@ async function importarDoBanco(manual, opts = {}) {
       try {
         const r = await transacoesDaConta(c, opc, opts.de || s.de, hoje());
         pendentes += r.pendentes || 0;
+        (r.listaPend || []).forEach(x => listaPend.push({ ...x, conta: rotuloContaCon({ ...opc, titular: opc.titular || '' }) }));
         const t = { ...opc, lote, arquivo, em: hoje(), meta: r.meta };
         const pixCred = r.itens.filter(i => i.estado === 'pendente' && i.pixCredBanco), pixUsados = new Set();
         // Um movimento com problema não pode travar a conta inteira (nem as próximas importações): pula e avisa.
@@ -159,11 +160,11 @@ async function importarDoBanco(manual, opts = {}) {
       } catch (e) { erros.push(`${nomeContaPl(c)}: ${msgErroPonte(e)}`); }
     }
   } catch (e) { erros.push(msgErroPonte(e)); }
-  gravarAuto({ ...lerAuto(), dia: hoje(), n, ligados, pulados, pendentes, em: Date.now(), erro: erros.join(' · ') });
+  gravarAuto({ ...lerAuto(), dia: hoje(), n, ligados, pulados, pendentes, listaPend: listaPend.sort((a, b) => b.data.localeCompare(a.data)).slice(0, 50), em: Date.now(), erro: erros.join(' · ') });
   importando = false;
   if (n || ligados) { salvar(); reagir('feliz', n ? `${n} lançamento${n > 1 ? 's' : ''} do banco! 🏦` : 'Conferi com o banco ✓'); }
   if (manual) alert(erros.length && !n ? 'Não consegui importar: ' + erros.join(' · ')
-    : `${n ? `${n} lançamento${n > 1 ? 's' : ''} novo${n > 1 ? 's' : ''} do banco.` : 'Nada novo no banco.'}${reaproveitados ? ` ${reaproveitados} com a descrição e a categoria que você já tinha dado.` : ''}${pendentes ? `\n\n${pendentes} transaç${pendentes === 1 ? 'ão ainda pendente' : 'ões ainda pendentes'} no banco: entram quando forem efetivadas.` : ''}${!n && bancoAtualizadoEm() ? `\n\nO banco foi atualizado pela Pluggy em ${bancoAtualizadoEm()}. Movimentações mais novas que isso ainda não chegaram (o Meu Pluggy atualiza 1x por dia); para adiantar, atualize a conexão no meu.pluggy.ai e toque de novo em "Atualizar do banco".` : ''}${ligados ? ` ${ligados} que você já tinha lançado foram ligados ao banco.` : ''}${pulados ? ` ${pulados} já estava${pulados > 1 ? 'm' : ''} lançado${pulados > 1 ? 's' : ''} por extrato (mesmo banco, valor e dia) e não entr${pulados > 1 ? 'aram' : 'ou'} de novo.` : ''}${erros.length ? '\n\nAlgumas contas falharam: ' + erros.join(' · ') : ''}`);
+    : `${n ? `${n} lançamento${n > 1 ? 's' : ''} novo${n > 1 ? 's' : ''} do banco.` : 'Nada novo no banco.'}${reaproveitados ? ` ${reaproveitados} com a descrição e a categoria que você já tinha dado.` : ''}${pendentes ? `\n\n${pendentes} transaç${pendentes === 1 ? 'ão ainda pendente' : 'ões ainda pendentes'} no banco: entram quando forem efetivadas (veja em Finanças → Bancos e cartões → Pendentes no banco).` : ''}${!n && bancoAtualizadoEm() ? `\n\nO banco foi atualizado pela Pluggy em ${bancoAtualizadoEm()}. Movimentações mais novas que isso ainda não chegaram (o Meu Pluggy atualiza 1x por dia); para adiantar, atualize a conexão no meu.pluggy.ai e toque de novo em "Atualizar do banco".` : ''}${ligados ? ` ${ligados} que você já tinha lançado foram ligados ao banco.` : ''}${pulados ? ` ${pulados} já estava${pulados > 1 ? 'm' : ''} lançado${pulados > 1 ? 's' : ''} por extrato (mesmo banco, valor e dia) e não entr${pulados > 1 ? 'aram' : 'ou'} de novo.` : ''}${erros.length ? '\n\nAlgumas contas falharam: ' + erros.join(' · ') : ''}`);
   if (['inicio', 'financas', 'extratos', 'dados'].includes(ui.aba)) renderSeguro();
   return { erros, usadosAntigos };
 }
@@ -295,7 +296,12 @@ async function transacoesDaConta(conta, opc, de, ate) {
   const agora = new Date();
   const meta = { agencia: '', conta: conta.numero || '', geradoEm: hoje(), geradoHora: agora.toTimeString().slice(0, 5),
     saldoFinal: conta.tipo === 'BANK' && typeof conta.saldo === 'number' ? conta.saldo : null, saldoData: conta.tipo === 'BANK' ? hoje() : '' };
-  return { itens, meta, pendentes: todas.length - efetivadas.length, ruins };
+  // Pendentes (ainda não efetivadas): não são lançadas, mas ficam numa lista para conferir no app do banco depois.
+  const listaPend = todas.filter(t => t.status === 'PENDING').map((t, i) => { try {
+    const x = itemDaPluggy(t, i, conta);
+    return { data: x.data, hora: x.hora, tipo: x.tipo, valor: x.valor, desc: String(x.nome || x.memo || 'Sem descrição').slice(0, 80) };
+  } catch (e) { return null; } }).filter(Boolean);
+  return { itens, meta, pendentes: todas.length - efetivadas.length, ruins, listaPend };
 }
 function lembrarConta(conta, opc, ate) {
   const mem = lerMemPluggy();
@@ -400,12 +406,23 @@ function cartaoBancos() {
     ${bancoAtualizadoEm() ? `<p class="muted small" style="margin:-4px 0 8px">Banco atualizado pela Pluggy em ${bancoAtualizadoEm()}</p>` : ''}
     ${cb.erro ? `<p class="tri-aviso" style="margin:0 0 10px">⚠️ ${esc(cb.erro)}</p>` : ''}
     ${novas ? `<div class="pl-novas-faixa"><span>🔔 <b>${novas} transaç${novas === 1 ? 'ão nova' : 'ões novas'}</b> no banco</span><button class="btn pri mini" data-a="pluggyImportar">Importar agora</button></div>` : ''}
+    ${blocoPendentes()}
     ${bancos.map(linhaBanco).join('')}
     ${invest.length ? `<details class="pl-invest"><summary><span>📈 Investimentos<small>${invest.length} aplicaç${invest.length === 1 ? 'ão' : 'ões'}</small></span><b>${din(soma(invest, v => v.saldo))}</b></summary>
       ${invest.map(v => `<div class="pl-linha pl-sub"><span>${esc(v.nome)}<small>${esc(v.subtipo || v.tipo || '')}${v.vencimento ? ' · vence ' + fmtData(v.vencimento) : ''}</small></span><b>${din(v.saldo)}</b></div>`).join('')}</details>` : ''}
     ${bancos.length || invest.length ? `<div class="pl-linha total"><span>Total nos bancos</span><b>${din(totalBancos)}</b></div>` : ''}
     ${cartoes.map(linhaCartao).join('')}
   </div>`;
+}
+
+// Transações ainda pendentes no banco (da última importação): só para conferir, não entram no saldo.
+function blocoPendentes() {
+  const r = lerAuto(), lista = Array.isArray(r.listaPend) ? r.listaPend.filter(x => x && typeof x === 'object') : [];
+  if (!lista.length) return '';
+  const quando = r.em ? fmtQuando(new Date(r.em).toISOString()) : '';
+  return `<details class="pl-invest pl-pend"><summary><span>⏳ Pendentes no banco<small>${lista.length} transaç${lista.length === 1 ? 'ão' : 'ões'} · ainda não entram no saldo</small></span><b>${din(soma(lista, x => (x.tipo === 'receita' ? 1 : -1) * (Number(x.valor) || 0)))}</b></summary>
+    ${lista.map(x => `<div class="pl-linha pl-sub"><span>${esc(x.desc)}<small>${fmtData(x.data)}${typeof x.hora === 'string' && /^\d\d:\d\d$/.test(x.hora) ? ' ' + esc(x.hora) : ''} · ${esc(x.conta || '')}</small></span><b class="mov-val ${x.tipo === 'receita' ? 'pos' : ''}">${x.tipo === 'receita' ? '+' : '−'}${din(Number(x.valor) || 0)}</b></div>`).join('')}
+    <p class="muted small" style="margin:6px 0 0">Da última importação${quando ? ' (' + quando + ')' : ''}. Quando o banco efetivar, entram sozinhas nos lançamentos.</p></details>`;
 }
 
 function agendarFatura(id) {

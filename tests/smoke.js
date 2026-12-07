@@ -1192,6 +1192,10 @@ async function buscarDoBanco(navegador, url, erros) {
   const contagem = await p.evaluate(() => db.lancamentos.filter(l => l.valor === 12.5).length);
   confere(contagem === 1 && alertas.some(a => a.includes('ligados ao banco')), 'o que você já lançou à mão é ligado ao banco, sem duplicar');
   confere(alertas.some(a => a.includes('1 transação ainda pendente')), 'avisa quantas transações ainda estão pendentes no banco');
+  await p.waitForSelector('.pl-pend');
+  const pend = await p.evaluate(() => { const d = document.querySelector('.pl-pend'); d.open = true; return d.textContent; });
+  confere(/Pendentes no banco/.test(pend) && pend.includes('COMPRA PENDENTE') && pend.includes('30/11') && pend.includes('Inter (conta, Maria)') && !(await p.evaluate(() => db.lancamentos.some(l => l.valor === 10 && l.data === '2026-11-30'))),
+    'Bancos e cartões lista as transações pendentes para conferir (sem lançar)');
   confere((await p.evaluate(() => db.lancamentos.filter(l => l.origem === 'pluggy:tx1').length)) === 1, 'buscar de novo não duplica o que já veio do banco');
   // Configurações: banco/titular de cada conta e liga/desliga.
   await abrirMais(p, 'dados');
