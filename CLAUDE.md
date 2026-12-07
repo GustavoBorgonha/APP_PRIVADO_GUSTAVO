@@ -66,6 +66,9 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   data sem ano → `dataSemFuturo`); `montarFilaIA` põe a conta (ALELO/DINHEIRO) e marca `_dup` o que já está no app (mesmo tipo/valor ±1 dia);
   "Salvar todos (N)" (`chatSalvarTodos`) grava os não duplicados; os sem subcategoria ficam para "Editar". Conversa só no aparelho (`apg-chat`, 40 últimas); manda as 6 últimas como contexto.
   Envio pelo próprio listener (`#chat-form`, sem `data-f`); `desenharChat()` redesenha só a conversa.
+  Anexo (`anexarChat`): 📎/＋, **colar** (evento `paste` com imagem/PDF quando não há janela aberta; Ctrl+V no PC, "Colar" no celular) e
+  arrastar para `.chat`/`.tk`; miniatura em `#chat-anexo` (`htmlAnexo`/`mostrarAnexo`, ✕ = `data-chat-tirar`). A janela "Com IA" também aceita colar.
+  "🗑️ Limpar" (`botaoLimpar`, `chatLimpar`) no topo do chat (PC e celular), escondido quando a conversa está vazia.
   **Celular (≤ 760 px, com IA pronta): o Início é só a conversa** (`vInicioChat`, `celular()`; troca ao redimensionar): panda + saudação
   (`saudacao`) + o 1º compromisso destacado quando a conversa está vazia (`tkVazio`), caixa "Pergunte qualquer coisa ao panda" embaixo
   (＋ anexo, 🎤, enviar). "✨ Destaques" (`destaques`/`htmlDestaques`, `ui.tkDest`) abre cartões deslizantes: saldo do mês + `compromissos()`

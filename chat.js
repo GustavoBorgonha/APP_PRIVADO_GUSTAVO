@@ -18,16 +18,17 @@ function cartaoChat() {
   if (!iaPronta()) return '';
   const fala = window.SpeechRecognition || window.webkitSpeechRecognition;
   return `<section class="card chat" aria-label="Conversa com o panda">
-    <div class="chat-topo"><h2>💬 Converse comigo</h2>${Chat.msgs.length ? '<button class="link" data-a="chatLimpar">Limpar</button>' : ''}</div>
+    <div class="chat-topo"><h2>💬 Converse comigo</h2>${botaoLimpar('link chat-limpar')}</div>
     <div class="chat-msgs" id="chat-msgs">${htmlMsgs()}</div>
+    ${htmlAnexo()}
     <form class="chat-form" id="chat-form" autocomplete="off">
       ${fala ? '<button type="button" class="chat-ic" data-chat="falar" title="Falar" aria-label="Falar">🎤</button>' : ''}
       <button type="button" class="chat-ic" data-chat="arquivo" title="Foto ou PDF" aria-label="Anexar foto ou PDF">📎</button>
       <input type="file" accept="image/*,application/pdf" hidden>
-      <input name="texto" placeholder="${Chat.nomeArquivo ? '📎 ' + esc(Chat.nomeArquivo) : 'Escreva ou pergunte…'}" enterkeyhint="send" aria-label="Mensagem">
+      <input name="texto" placeholder="${placeholderChat()}" enterkeyhint="send" aria-label="Mensagem">
       <button class="chat-enviar" aria-label="Enviar" ${Chat.pensando ? 'disabled' : ''}>➤</button>
     </form>
-    <p class="chat-nota">Respostas pela IA do Google (Gemini), com um resumo dos seus números. Confira antes de salvar.</p>
+    <p class="chat-nota">Dá para colar um print (Ctrl+V) ou arrastar a imagem aqui. Respostas pela IA do Google (Gemini), com um resumo dos seus números. Confira antes de salvar.</p>
   </section>`;
 }
 
@@ -50,12 +51,13 @@ function vInicioChat() {
   const fala = window.SpeechRecognition || window.webkitSpeechRecognition;
   return `<section class="tk" aria-label="Conversa com o panda">
     <div class="tk-topo">
-      ${Chat.msgs.length ? '<button class="tk-redondo" data-a="chatLimpar" aria-label="Nova conversa" title="Nova conversa">＋</button>' : '<span></span>'}
+      ${botaoLimpar('tk-limpar')}
       <button class="tk-dest ${comps ? 'tem' : ''}" data-a="tkDestaques"><i class="tk-anel"></i>Destaques${comps ? `<b>${comps}</b>` : ''}</button>
     </div>
     <div class="tk-meio" id="chat-msgs">${htmlMsgs()}</div>
     <form class="tk-form" id="chat-form" autocomplete="off">
-      <input name="texto" placeholder="${Chat.nomeArquivo ? '📎 ' + esc(Chat.nomeArquivo) : 'Pergunte qualquer coisa ao panda'}" enterkeyhint="send" aria-label="Mensagem">
+      ${htmlAnexo()}
+      <input name="texto" placeholder="${placeholderChat()}" enterkeyhint="send" aria-label="Mensagem">
       <div class="tk-form-baixo">
         <button type="button" class="tk-ic" data-chat="arquivo" title="Foto ou PDF" aria-label="Anexar foto ou PDF">＋</button>
         <input type="file" accept="image/*,application/pdf" hidden>
@@ -124,8 +126,32 @@ function desenharChat() {
   caixa.innerHTML = htmlMsgs();
   caixa.scrollTop = caixa.scrollHeight;
   const bt = $('#chat-form .chat-enviar'); if (bt) bt.disabled = Chat.pensando;
-  const lim = $('.chat-topo .link'); if (!lim && Chat.msgs.length) $('.chat-topo')?.insertAdjacentHTML('beforeend', '<button class="link" data-a="chatLimpar">Limpar</button>');
+  document.querySelectorAll('[data-a=chatLimpar]').forEach(b => { b.hidden = !Chat.msgs.length; });
+  mostrarAnexo();
 }
+
+/* ---------- anexo: 📎/＋, colar (Ctrl+V ou "Colar" no celular) e arrastar ---------- */
+const botaoLimpar = cls => `<button type="button" class="${cls}" data-a="chatLimpar" title="Apagar a conversa" ${Chat.msgs.length ? '' : 'hidden'}>🗑️ Limpar</button>`;
+const placeholderChat = () => Chat.nomeArquivo ? 'Diga o que fazer com o anexo (ou só envie)' : Chat.tk ? 'Pergunte qualquer coisa ao panda' : 'Escreva, pergunte ou cole um print…';
+function htmlAnexo() {
+  const a = Chat.arquivo;
+  if (!a) return '<div class="chat-anexo" id="chat-anexo" hidden></div>';
+  const mini = /^image\//.test(a.tipo) ? `<img src="data:${a.tipo};base64,${a.dados}" alt="">` : '<span class="chat-anexo-pdf">PDF</span>';
+  return `<div class="chat-anexo" id="chat-anexo">${mini}<span>${esc(Chat.nomeArquivo)}</span><button type="button" class="x" data-chat-tirar aria-label="Tirar o anexo" title="Tirar o anexo">✕</button></div>`;
+}
+function mostrarAnexo() {
+  const el = $('#chat-anexo'); if (el) el.outerHTML = htmlAnexo();
+  const inp = $('#chat-form input[name=texto]'); if (inp) inp.placeholder = placeholderChat();
+}
+async function anexarChat(a, nome) {
+  if (!a) return;
+  try {
+    Chat.arquivo = await prepararArquivo(a); Chat.nomeArquivo = nome || a.name || 'imagem';
+    mostrarAnexo(); $('#chat-form input[name=texto]')?.focus();
+  } catch (err) { alert(err.message); }
+}
+const anexoDoEvento = dt => [...(dt?.files || [])].find(f => /^image\//.test(f.type) || f.type === 'application/pdf')
+  || [...(dt?.items || [])].filter(i => i.kind === 'file' && /^image\/|^application\/pdf$/.test(i.type)).map(i => i.getAsFile()).find(Boolean);
 
 /* ---------- resumo dos números (vai junto da pergunta) ---------- */
 function resumoParaIA() {
@@ -197,7 +223,6 @@ async function enviarChat(texto) {
   Chat.msgs.push({ de: 'eu', texto: texto || '(arquivo)', anexo });
   Chat.arquivo = null; Chat.nomeArquivo = '';
   Chat.pensando = true; gravarChat(); desenharChat();
-  const inp = $('#chat-form input[name=texto]'); if (inp) inp.placeholder = 'Escreva ou pergunte…';
   try {
     const j = await chamarPonte({ acao: 'ia', instrucao: instrucaoChat(), texto: (anteriores ? `Conversa até agora:\n${anteriores}\n\n` : '') + `Mensagem agora: ${texto || 'veja o arquivo'}`, arquivo }, 90000);
     const r = lerRespostaIA(j.resposta);
@@ -258,7 +283,7 @@ const acoesChat = {
     if (ficou) setTimeout(() => alert(`${ok} salvo${ok === 1 ? '' : 's'}. ${ficou} precisa${ficou === 1 ? '' : 'm'} de subcategoria: toque em "Editar" em cada um.`), 0);
   },
   chatDescartar: v => { const p = propostaDe(v); if (p) { p.estado = 'descartada'; gravarChat(); } },
-  chatLimpar: () => { if (confirm('Apagar a conversa deste aparelho?')) { Chat.msgs = []; gravarChat(); } },
+  chatLimpar: () => { if (confirm('Limpar a conversa? (apaga só deste aparelho; o que já foi salvo continua no app)')) { Chat.msgs = []; Chat.arquivo = null; Chat.nomeArquivo = ''; gravarChat(); } },
   tkDestaques: () => { ui.tkDest = true; },
   tkFechar: () => { ui.tkDest = false; },
 };
@@ -281,9 +306,27 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', async e => {
   if (!e.target.matches('#chat-form input[type=file]')) return;
-  const a = e.target.files[0]; if (!a) return;
-  try {
-    Chat.arquivo = await prepararArquivo(a); Chat.nomeArquivo = a.name;
-    const inp = $('#chat-form input[name=texto]'); if (inp) { inp.placeholder = '📎 ' + a.name + ' — diga o que fazer (ou só envie)'; inp.focus(); }
-  } catch (err) { alert(err.message); }
+  const a = e.target.files[0]; e.target.value = '';
+  anexarChat(a);
+});
+document.addEventListener('click', e => {
+  if (!e.target.closest('[data-chat-tirar]')) return;
+  Chat.arquivo = null; Chat.nomeArquivo = ''; mostrarAnexo();
+});
+// Colar imagem: Ctrl+V no computador; no celular, segurar na caixa de mensagem → "Colar" (ou a área de transferência do teclado).
+document.addEventListener('paste', e => {
+  if (!$('#chat-form') || $('#modal')?.open) return;
+  const ativo = document.activeElement;
+  if (ativo && ativo !== document.body && !ativo.closest('#chat-form') && /^(INPUT|TEXTAREA|SELECT)$/.test(ativo.tagName)) return;
+  const a = anexoDoEvento(e.clipboardData); if (!a) return;
+  e.preventDefault();
+  anexarChat(a, a.name && a.name !== 'image.png' ? a.name : 'imagem colada');
+});
+// Arrastar a imagem/PDF para a conversa (computador).
+document.addEventListener('dragover', e => { if (e.target.closest?.('.chat, .tk')) { e.preventDefault(); e.target.closest('.chat, .tk').classList.add('soltar'); } });
+document.addEventListener('dragleave', e => { e.target.closest?.('.chat, .tk')?.classList.remove('soltar'); });
+document.addEventListener('drop', e => {
+  const alvo = e.target.closest?.('.chat, .tk'); if (!alvo) return;
+  e.preventDefault(); alvo.classList.remove('soltar');
+  anexarChat(anexoDoEvento(e.dataTransfer));
 });

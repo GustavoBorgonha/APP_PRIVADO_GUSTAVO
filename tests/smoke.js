@@ -1169,6 +1169,35 @@ async function preencherComIA(navegador, url, erros) {
   const lidos = await p.evaluate(n => db.lancamentos.slice(n), nAntes);
   confere(lidos.length === 3 && lidos.every(l => l.meio === 'beneficio' && l.banco === 'Alelo') && lidos.some(l => l.data === '2026-12-06') &&
     lidos.some(l => l.recarga && l.tipo === 'receita' && l.valor === 530 && l.desc === 'Recarga Alelo'), 'salvar todos: 3 lançamentos na conta Alelo, recarga marcada e data sem ano corrigida');
+  // Colar um print no chat (Ctrl+V): vira anexo com miniatura, dá para tirar e vai junto na mensagem.
+  const colar = () => p.evaluate(async () => {
+    const b64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0)), dt = new DataTransfer();
+    dt.items.add(new File([bin], 'image.png', { type: 'image/png' }));
+    $('#chat-form input[name=texto]').focus();
+    $('#chat-form input[name=texto]').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await colar();
+  await p.waitForSelector('#chat-anexo img');
+  confere((await p.textContent('#chat-anexo')).includes('imagem colada'), 'colar uma imagem no chat mostra a miniatura do anexo');
+  await p.click('[data-chat-tirar]');
+  confere(await p.evaluate(() => !Chat.arquivo && $('#chat-anexo').hidden), 'o ✕ tira o anexo colado');
+  await colar();
+  await p.waitForSelector('#chat-anexo img');
+  await p.fill('#chat-form input[name=texto]', 'quanto gastei com isso?');
+  await p.click('.chat-enviar');
+  await p.waitForFunction(() => !Chat.pensando);
+  const pCol = pedidos.filter(x => x.acao === 'ia').pop();
+  confere(pCol.arquivo?.tipo === 'image/jpeg' && pCol.arquivo.dados && await p.evaluate(() => $('#chat-anexo').hidden), 'a imagem colada vai junto para a IA e o anexo some depois do envio');
+  // Botão Limpar: apaga a conversa (no computador e no celular).
+  await p.click('.chat-topo [data-a=chatLimpar]');
+  confere(await p.evaluate(() => Chat.msgs.length === 0) && await p.locator('.chat-topo [data-a=chatLimpar]:visible').count() === 0, '"🗑️ Limpar" apaga a conversa');
+  await p.evaluate(() => { Chat.msgs = [{ de: 'eu', texto: 'oi' }]; gravarChat(); });
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.evaluate(() => render());
+  await p.click('.tk-limpar');
+  confere(await p.evaluate(() => Chat.msgs.length === 0), 'celular: "🗑️ Limpar" no topo apaga a conversa');
+  await p.setViewportSize({ width: 1280, height: 720 });
   await p.evaluate(() => { Chat.msgs = []; gravarChat(); render(); });
   // Nota do mercado: registra a compra e o preço de cada produto (e mostra o que encareceu).
   await p.evaluate(() => { const l = db.compras.find(x => x.nome === 'Leite'); l.precos = [{ data: '2026-11-20', valor: 4.6, loja: 'Outro' }]; salvar(); });

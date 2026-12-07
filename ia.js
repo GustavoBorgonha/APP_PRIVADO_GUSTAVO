@@ -58,10 +58,16 @@ function modalIA(alvo) {
     if (b.dataset.ia === 'arquivo') inp.click();
     if (b.dataset.ia === 'falar') ouvir(b, f.texto, fala);
   });
-  inp.addEventListener('change', async () => {
-    const a = inp.files[0]; if (!a) return;
+  const anexar = async (a, nome) => {
+    if (!a) return;
     nomeArq.textContent = 'Preparando…';
-    try { arquivo = await prepararArquivo(a); nomeArq.textContent = '📎 ' + a.name; } catch (e) { arquivo = null; nomeArq.textContent = ''; alert(e.message); }
+    try { arquivo = await prepararArquivo(a); nomeArq.textContent = '📎 ' + (nome || a.name); } catch (e) { arquivo = null; nomeArq.textContent = ''; alert(e.message); }
+  };
+  inp.addEventListener('change', () => anexar(inp.files[0]));
+  // Colar um print (Ctrl+V / "Colar" no celular) direto na janela.
+  f.addEventListener('paste', e => {
+    const a = [...(e.clipboardData?.files || [])].find(x => /^image\//.test(x.type) || x.type === 'application/pdf'); if (!a) return;
+    e.preventDefault(); anexar(a, 'imagem colada');
   });
 }
 

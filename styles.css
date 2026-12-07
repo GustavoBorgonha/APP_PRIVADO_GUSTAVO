@@ -1511,3 +1511,15 @@ label > select[data-subsel], label > span > select { height: 44px; }
 .tk-cartao .btn { align-self: flex-start; }
 @keyframes tkEntra { from { opacity: 0; transform: translateY(12px); } }
 @media (prefers-reduced-motion: reduce) { .tk-ov { animation: none; } }
+
+/* Anexo do chat (📎, colado ou arrastado) e botão Limpar */
+.chat-anexo { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin: 0 0 6px; border: 1px solid var(--line-forte); border-radius: 14px; background: var(--card); font-size: 13px; max-width: 100%; }
+.chat-anexo[hidden] { display: none; }
+.chat-anexo img { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; flex: none; }
+.chat-anexo span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-anexo .chat-anexo-pdf { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 8px; background: var(--line); font-weight: 700; font-size: 11px; }
+.tk-form .chat-anexo { margin: 0; border: 0; padding: 0 0 4px; background: none; }
+.chat.soltar, .tk.soltar { outline: 2px dashed var(--accent, #8ab); outline-offset: 4px; }
+.tk-limpar { height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line-forte); background: var(--card); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.tk-limpar[hidden] { visibility: hidden; display: block; }
+.chat-limpar[hidden] { display: none; }
