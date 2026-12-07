@@ -92,7 +92,7 @@ const hoje = () => new Date().toLocaleDateString('sv'); // AAAA-MM-DD no fuso lo
    backup editado ou da nuvem virar código na tela, cada coleção passa por aqui ao chegar: id fora do formato
    descarta o registro; data/hora fora do formato ficam vazias; valores viram número; chaves "__proto__" somem. */
 const ID_OK = /^[\w-]{1,80}$/, DATA_OK = /^\d{4}-\d{2}-\d{2}$/, HORA_OK = /^\d{1,2}:\d{2}$/;
-const CAMPOS_DATA = new Set(['data', 'ate', 'inicio', 'dataAlvo', 'dataFim', 'dataCompra', 'loteSaldoData', 'em', 'loteEm']);
+const CAMPOS_DATA = new Set(['data', 'ate', 'inicio', 'dataAlvo', 'dataFim', 'dataCompra', 'loteSaldoData', 'saldoData', 'geradoEm', 'em', 'loteEm']);
 const CAMPOS_HORA = new Set(['hora', 'horaFim']);
 const CAMPOS_NUM = new Set(['valor', 'previsto', 'pago', 'meta', 'saldoBanco', 'loteSaldo', 'parcela', 'parcelas', 'nota', 'seq']);
 const CAMPOS_CHAVE_ID = new Set(['feitos', 'vistos', 'diasRoteiro']);   // objetos cujas chaves são datas ou ids
@@ -989,7 +989,7 @@ function infoExtrato(m) {
   const p = [];
   if (m.agencia || m.conta) p.push(`Ag ${esc(m.agencia || '—')} · Conta ${esc(m.conta || '—')}`);
   if (typeof m.saldoFinal === 'number') p.push(`saldo final ${din(m.saldoFinal)}${m.saldoData ? ' em ' + fmtData(m.saldoData) : ''}`);
-  const gerado = m.gerado || (m.geradoEm ? m.geradoEm + (m.geradoHora ? ' ' + m.geradoHora : '') : '');
+  const gerado = String(m.gerado || (m.geradoEm ? m.geradoEm + (m.geradoHora ? ' ' + m.geradoHora : '') : ''));
   if (gerado) p.push(`gerado em ${esc(fmtData(gerado.slice(0, 10)))}${gerado.length > 10 ? ' às ' + esc(gerado.slice(11)) : ''}`);
   return p.length ? `<span class="info-ext">${p.join(' · ')}</span>` : '';
 }
