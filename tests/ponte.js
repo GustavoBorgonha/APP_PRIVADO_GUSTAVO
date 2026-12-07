@@ -52,6 +52,15 @@ ctx.UrlFetchApp.fetch = buscar;
 ok(noMeio === 1, 'contador de recusas sobe antes da consulta ao Firebase (pedidos simultâneos não passam do limite)');
 const antes = Number(cache.loginFalhas || 0); ctx.conferirLogin(jwt({ ...bom, nonce: 'aceito' }, 'assinado'));
 ok(Number(cache.loginFalhas || 0) === antes, 'login aceito devolve a vaga reservada');
+// Firebase sem cota (429): quem já entrou antes não perde vaga; estranho continua contando.
+Object.keys(cache).filter(k => k.startsWith('loginFalhas')).forEach(k => delete cache[k]);
+ctx.UrlFetchApp.fetch = (u, o) => u.includes('firestore') ? { getResponseCode: () => 429, getContentText: () => '{}' } : buscar(u, o);
+for (let i = 0; i < 40; i++) ctx.conferirLogin(jwt({ ...bom, sub: uid, user_id: uid, nonce: 'cota' + i }, 'assinado'));
+ok(!cache['loginFalhas_' + uid] || Number(cache['loginFalhas_' + uid]) === 0, 'Firebase sem cota (429) não tranca quem já entrou antes');
+ctx.conferirLogin(jwt({ ...bom, nonce: 'cota-estranho' }));
+ok(Number(cache.loginFalhas || 0) === 1, 'Firebase sem cota: pedido de estranho continua contando no limite');
+ctx.UrlFetchApp.fetch = buscar;
+Object.keys(cache).filter(k => k.startsWith('loginFalhas')).forEach(k => delete cache[k]);
 
 // Telegram
 props.tgChats = JSON.stringify({ p1: 111, lixo: 555 });

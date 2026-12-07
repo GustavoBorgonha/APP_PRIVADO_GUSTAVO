@@ -122,6 +122,9 @@ function conferirLogin(token) {
   });
   if (r.getResponseCode() !== 200) {
     const cod = r.getResponseCode();
+    // Firebase fora do ar ou sem cota do dia (429/5xx) não é login recusado: quem já entrou antes não perde vaga
+    // (senão um problema do Firebase trancaria o casal fora da ponte por 1 hora). Estranho continua contando.
+    if (cod !== 401 && cod !== 403 && conhecido) { muda(-1); return { ok: false, motivo: 'O Firebase não respondeu agora (' + cod + '). Tente de novo daqui a pouco.' }; }
     // Saiu da lista: deixa de ter limite próprio.
     if (cod === 403 && conhecido) props.setProperty('uidsVerificados', JSON.stringify(conhecidos.filter(function (u) { return u !== sub; })));
     return { ok: false, motivo: cod === 403 ? 'Este e-mail não está na lista de acesso do Firebase (acesso/permitidos), ou as regras do Firebase estão desatualizadas (cole o firestore.rules novo no console).'
