@@ -43,6 +43,9 @@ Google é bloqueado.
 e o endereço atual do Cloudflare. Por quê: o Firebase entrega o login a qualquer site dessa lista. Se um endereço antigo
 for abandonado e alguém registrar o mesmo nome, esse site poderia pegar o login de vocês.
 Faça isso **antes** de apagar um site antigo no Netlify (apagar libera o nome para outra pessoa).
+No Netlify, se o site antigo ainda existir: **Site configuration → Build & deploy → Stop builds** (para ele não publicar
+mais nada do repositório — lá não vale o `.assetsignore`, então ele publicaria as anotações, os testes e as regras).
+Depois disso dá para apagar o site (**Site configuration → Danger zone → Delete this site**), sempre depois de tirar o endereço do Firebase.
 Se algum celular ainda tiver o app instalado pelo endereço antigo, desinstale e instale de novo pelo endereço atual.
 
 ## 4. Deixar o repositório privado
