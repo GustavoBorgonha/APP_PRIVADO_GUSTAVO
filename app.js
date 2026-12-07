@@ -105,6 +105,9 @@ function limpo(v, chave, nivel = 0) {
   // id, data, hora e campos de lista fixa: lista/objeto nunca passa (um ["<código>"] viraria texto na tela).
   const ehId = CAMPOS_ID.has(chave) || /Id$/.test(chave);
   if ((ehId || CAMPOS_DATA.has(chave) || CAMPOS_HORA.has(chave) || CAMPOS_PALAVRA.has(chave)) && v && typeof v === 'object') return ehId ? undefined : '';
+  // Data/hora são sempre texto (só "em" pode vir como número: carimbo de tempo); número/booleano em outro lugar vira ''.
+  if ((CAMPOS_DATA.has(chave) || CAMPOS_HORA.has(chave)) && v != null && typeof v !== 'string' && !(chave === 'em' && typeof v === 'number')) return '';
+  if (ehId && v != null && typeof v !== 'string') return undefined;
   if (CAMPOS_PALAVRA.has(chave) && typeof v === 'string' && !/^[\w-]{0,30}$/.test(v)) return '';
   if (Array.isArray(v)) return v.map(x => limpo(x, chave === 'para' ? 'id' : chave === 'compras' ? 'data' : '', nivel + 1)).filter(x => x !== undefined && !(chave === 'compras' && x === ''));
   if (v && typeof v === 'object') {
@@ -138,8 +141,11 @@ function limparColecao(c, lista) {
   const tipos = Object.hasOwn(TIPOS_OK, c) ? TIPOS_OK[c] : null;
   return lista.map(x => limpo(x, '')).filter(x => x && typeof x === 'object' && !Array.isArray(x) && ID_OK.test(x.id || ''))
     .map(x => c === 'lancamentos' && typeof x.data !== 'string' ? { ...x, data: '' } : x)
-    .map(x => tipos && 'tipo' in x && !tipos.includes(x.tipo) ? { ...x, tipo: 'despesa' } : x);
+    .map(x => tipos && 'tipo' in x && !tipos.includes(x.tipo) ? { ...x, tipo: 'despesa' } : x)
+    .map(x => { const l = LISTAS_COL[c]; if (!l) return x; const y = { ...x }; l.forEach(k => { if (!Array.isArray(y[k])) y[k] = []; }); return y; });
 }
+// Listas que as telas percorrem sem conferir: se faltarem (ou vierem como outra coisa), viram lista vazia.
+const LISTAS_COL = { planos: ['itens', 'aportes', 'tarefas'], cotacoes: ['componentes', 'campos', 'fornecedores'], compras: ['compras'] };
 const mesAtual = () => hoje().slice(0, 7);
 // Só formata o que é data de verdade (AAAA-MM-DD ou AAAA-MM): qualquer outra coisa guardada num campo de data vira '' —
 // a data vai direto para o HTML das telas, então não pode carregar texto livre.
@@ -353,7 +359,14 @@ function render() {
   const trocou = tela !== render.tela; render.tela = tela;
   const app = $('#app');
   app.classList.remove('entrando');
-  app.innerHTML = views[ui.aba]();
+  // Um registro com formato estranho (da nuvem ou de um backup) não pode deixar a tela em branco para sempre.
+  try { app.innerHTML = views[ui.aba](); }
+  catch (e) {
+    console.error(e);
+    app.innerHTML = `<div class="card"><h2>⚠️ Esta tela não abriu</h2><p class="muted">Algum dado guardado está num formato que o app não esperava.
+      As outras telas continuam funcionando; em Mais → Arrumar dados dá para procurar o problema.</p>
+      ${ui.aba !== 'inicio' ? '<button class="btn pri" data-a="aba" data-v="inicio">Voltar ao Início</button>' : ''}</div>`;
+  }
   if (trocou) { void app.offsetWidth; app.classList.add('entrando'); window.scrollTo(0, 0); }
   const conversa = $('#chat-msgs'); if (conversa) conversa.scrollTop = conversa.scrollHeight;
   Panda.atualizar();

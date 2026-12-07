@@ -1518,6 +1518,13 @@ async function arrumarDados(navegador, url, erros) {
   confere(await p.evaluate(() => { const [l] = limparColecao('lancamentos', [{ id: 'lz', tipo: 'despesa', data: '2026-11-01', valor: 1, lote: 'x"><b id=pwn>' }, { id: 'lw', tipo: 'despesa', data: '2026-11-01', valor: 1, lote: uid() }]);
     return !('lote' in l) && estrelas(9) === '★★★★★' && estrelas(-2) === ''; }),
     'faxina: o lote da importação só aceita id; nota fora de 0–5 não quebra a tela de cotações');
+  confere(await p.evaluate(() => { const [pl] = limparColecao('planos', [{ id: 'pq', nome: 'X', aportes: [{ id: 'a1', valor: 1, data: 20261101 }], dataAlvo: true }]);
+    return pl.aportes[0].data === '' && pl.dataAlvo === ''; }), 'faxina: número ou verdadeiro/falso num campo de data vira vazio');
+  confere(await p.evaluate(() => { const antes = vMais, aba0 = ui.aba; vMais = () => { throw new Error('dado estranho'); }; ui.aba = 'mais'; render(); const t = document.querySelector('#app').textContent; vMais = antes; ui.aba = aba0; render(); return t.includes('Esta tela não abriu'); }),
+    'se uma tela quebrar por causa de um dado, aparece um aviso em vez de ficar em branco');
+  confere(await p.evaluate(() => { const [pl] = limparColecao('planos', [{ id: 'p1x', nome: 'Viagem', dataAlvo: '2027-03-01', itens: 'x' }]); const [ct] = limparColecao('cotacoes', [{ id: 'c1x', nome: 'Buffet' }]);
+    if (!Array.isArray(pl.itens) || !Array.isArray(pl.aportes) || !Array.isArray(ct.fornecedores)) return false; try { metaDoMes(pl); guardado(pl); return true; } catch (e) { return false; } }),
+    'faxina: plano ou cotação sem as listas ganham listas vazias (o Início não quebra)');
   confere(await p.evaluate(() => Extrato.preparar([{ memo: 'Pix enviado: Ana Teste Lima', nome: '', tipo: 'despesa', valor: 77, data: '2026-11-20', origem: 'z1' }],
     { lancamentos: db.lancamentos, nomesCasa: nomesDaCasa() })[0].categoria === 'Transferência entre contas'), 'na importação, Pix para o casal já vem como transferência');
   await p.click('[data-a=arrPix]');
