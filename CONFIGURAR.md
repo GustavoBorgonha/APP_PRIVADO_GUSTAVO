@@ -111,11 +111,26 @@ confere e salva. A chave fica só no Apps Script (o site não vê).
 1. **Criar a chave (grátis):** entre em https://aistudio.google.com/apikey com a sua conta Google →
    **Create API key** (Criar chave de API). Copie a chave (começa com `AIza…`). É senha: não mande para ninguém.
    Não ative cobrança (billing) nesse projeto: assim ele fica só no limite grátis e, se passar, a IA só recusa.
+   **Use um projeto separado do Firebase:** na hora de criar, escolha **Create API key in new project** (ou um projeto
+   que não seja o `projetogustavoapp-88b20`). Motivo: a chave do Firebase que está no site é pública; se a IA estiver
+   ligada no mesmo projeto, qualquer pessoa poderia usar essa chave pública para gastar o limite grátis da IA de vocês.
 2. **Atualizar a ponte:** cole o código novo de [`apps-script/Codigo.gs`](apps-script/Codigo.gs) no Apps Script,
    preencha de novo `TELEGRAM_TOKEN` e cole a chave em `GEMINI_KEY` (entre as aspas). Salve.
 3. **Testar no editor (opcional):** escolha a função **testarIA** e clique em **Executar**. No registro
    deve aparecer `"ok":true` com um lançamento de R$ 45,90.
 4. **Publicar a versão nova:** **Implantar → Gerenciar implantações → lápis → Versão: Nova versão → Implantar**.
+
+**Se a chave do Gemini já foi criada no projeto do Firebase** (no AI Studio → API keys, a coluna do projeto mostra
+`projetogustavoapp-88b20`), limite a chave pública do Firebase só ao que o app usa:
+1. Abra https://console.cloud.google.com, escolha o projeto `projetogustavoapp-88b20`.
+2. **APIs e serviços → Credenciais** → clique na chave **Browser key (auto created by Firebase)** (o valor é o mesmo do
+   `firebase-config.js`).
+3. Em **Restrições de API**, marque **Restringir chave** e escolha só: **Identity Toolkit API**, **Token Service API** e
+   **Cloud Firestore API**. Salve.
+4. Abra o app e confira se o login e os dados continuam funcionando (pode levar até 5 minutos para valer). Se o login
+   parar, volte em **Restrições de API → Não restringir a chave** e me avise.
+Outra saída (ou além disso): criar uma chave nova do Gemini num projeto separado, colar no `GEMINI_KEY` da ponte e
+apagar a antiga no AI Studio.
 
 Privacidade: no plano grátis o Google pode usar o que é enviado para melhorar os produtos dele. O app só
 manda o texto/arquivo daquele pedido, os nomes das categorias e o primeiro nome das pessoas da Agenda.
