@@ -108,8 +108,12 @@ Se algo estiver ambíguo, explique em "aviso" (curto, em português).`;
   const partes = [base];
   if (tipo === 'auto' || tipo === 'lancamento') {
     partes.push(`LANÇAMENTOS (dinheiro que entrou ou saiu): lista "lancamentos" com itens
-{"tipo":"despesa"|"receita","valor":número,"desc":"descrição curta, ex.: Mercado Giassi, Uber, Salário","categoria":"uma das categorias abaixo","subcategoria":"","data":"AAAA-MM-DD","fixo":false}
-Vários gastos no texto = um item para cada. Nota fiscal ou comprovante = um item com o TOTAL pago (não item por item), salvo pedido contrário.
+{"tipo":"despesa"|"receita","valor":número,"desc":"descrição curta, ex.: Mercado Giassi, Uber, Salário","categoria":"uma das categorias abaixo","subcategoria":"","data":"AAAA-MM-DD","fixo":false,"conta":"","recarga":false}
+Vários gastos no texto = um item para cada.
+EXTRATO (print ou PDF de extrato/fatura/app de banco ou de vale, com uma LISTA de movimentos, cada um com data e valor) = um item para CADA linha da lista, sem pular nenhuma, inclusive entradas ("+") e saídas ("-"); a descrição vem do nome do estabelecimento como aparece (pode encurtar). Não junte linhas iguais.
+Nota fiscal, cupom ou comprovante de UMA compra = um item com o TOTAL pago (não item por item), salvo pedido contrário.
+Data sem ano (ex.: 06/12) = o ano mais recente em que essa data não fica depois de hoje.
+"conta": "alelo" se for o cartão Alelo ou outro vale-refeição/alimentação (app Meu Alelo, "Seu benefício caiu", "benefício"); "dinheiro" se pago em dinheiro vivo; senão "". "recarga": true só para a entrada do benefício/recarga do vale.
 Sem data citada = hoje. "fixo": true só se disser que repete todo mês (aluguel, assinatura…).
 Categorias de despesa: ${nomesCats('despesa').join(', ')}.${listaCategorias().some(c => (c.subs || []).length) ? `
 Subcategorias (use "subcategoria" só com uma destas, da categoria escolhida; senão ""): ${listaCategorias().filter(c => (c.subs || []).length).map(c => `${c.nome}: ${c.subs.map(x => x.nome).join(', ')}`).join('; ')}.` : ''}
@@ -163,6 +167,8 @@ function lerRespostaIA(texto) {
 }
 
 const dataOk = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : '';
+// Gasto lido de um print não fica no futuro: data sem ano que a IA pôs no ano errado volta um ano.
+const dataSemFuturo = d => { if (!d || d <= hoje()) return d; const a = `${+d.slice(0, 4) - 1}${d.slice(4)}`; return a <= hoje() ? a : d; };
 const horaOk = h => { const m = /^(\d{1,2}):(\d{2})/.exec(h || ''); return m && +m[1] < 24 && +m[2] < 60 ? m[1].padStart(2, '0') + ':' + m[2] : ''; };
 const numIA = v => typeof v === 'number' ? Math.abs(v) : String(v ?? '').trim() ? Math.abs(parseValor(v)) : null;
 
@@ -192,7 +198,19 @@ function montarFilaIA(tipo, c, r) {
     const categoria = (hist && hist.categoria) || daIA || 'Outros';
     const subIA = subsDe(categoria).find(x => semAcentoApp(x) === semAcentoApp(l.subcategoria || ''));
     const sub = subIA || subPeloHistorico({ categoria, desc, bruto: '' });
-    fila.push({ tipo: 'lancamento', dados: { tipo: tp, valor: valor || '', desc, categoria, ...(sub ? { subcategoria: sub } : {}), data: dataOk(l.data) || hoje(), fixo: !!l.fixo } });
+    // Conta: Alelo (vale, fora dos totais) ou dinheiro em casa; a recarga do vale segue a categoria da última recarga.
+    const conta = semAcentoApp(l.conta || ''), alelo = /alelo|vale|benefic/.test(conta), recarga = alelo && tp === 'receita' && (!!l.recarga || /benefic|recarga/.test(semAcentoApp(desc)));
+    const dados = { tipo: tp, valor: valor || '', desc, categoria, ...(sub ? { subcategoria: sub } : {}), data: dataSemFuturo(dataOk(l.data)) || hoje(), fixo: !!l.fixo,
+      ...(alelo ? { ...ALELO } : /dinheiro/.test(conta) ? { ...DINHEIRO } : {}) };
+    if (recarga) {
+      const u = recargasAlelo().pop();
+      Object.assign(dados, { recarga: true, desc: 'Recarga Alelo', categoria: u ? u.categoria : TRANSF }); delete dados.subcategoria;
+      if (u && u.subcategoria) dados.subcategoria = u.subcategoria;
+    }
+    // Já está no app (mesmo tipo e valor, até 1 dia de diferença, mesma conta quando dá para saber)? Fica marcado para não salvar duas vezes.
+    if (valor && db.lancamentos.some(x => x.tipo === tp && Math.abs(x.valor - valor) < 0.005 && Math.abs(diasEntre(x.data, dados.data)) <= 1 &&
+      (!dados.meio || !x.meio || x.meio === dados.meio))) dados._dup = true;
+    fila.push({ tipo: 'lancamento', dados });
   });
   lista(r.tarefas).forEach(t => {
     if (!t || !String(t.titulo || '').trim()) return;

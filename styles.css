@@ -1464,3 +1464,5 @@ label > select[data-subsel], label > span > select { height: 44px; }
 #gp-busca { width: 100%; margin: 4px 0 6px; }
 .rot-ag-lista { max-height: 40vh; overflow: auto; border: 1px solid var(--line); border-radius: 12px; padding: 0 10px; }
 @media (max-width: 600px) { .gasto-plano .gp-nums .val { font-size: 16px; } }
+.chat-dup { color: var(--red); font-weight: 600; }
+.chat-todos { margin-top: 8px; align-self: flex-start; }

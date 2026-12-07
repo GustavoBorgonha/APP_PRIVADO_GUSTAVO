@@ -1472,7 +1472,7 @@ function modalLanc(l, tipoInicial, pre) {
     const dados = { tipo: d.tipo, desc: d.desc.trim(), categoria: d.categoria.trim() || 'Outros', subcategoria: sub, valor: parseValor(d.valor), data: d.data, fixo: !!d.fixo };
     if (!subValida(dados.categoria, sub)) { avisoSub(dados.categoria); return false; }
     if (!sub) delete dados.subcategoria;
-    if (novo) { const n = { id: uid(), ...dados }; aplicarConta(n, d.conta); db.lancamentos.push(n); }
+    if (novo) { const n = { id: uid(), ...dados }; aplicarConta(n, d.conta); if (pre?.recarga && n.meio === 'beneficio') n.recarga = true; db.lancamentos.push(n); }
     else { Object.assign(l, dados); if (!sub) delete l.subcategoria; aplicarConta(l, d.conta); }
     ui.mes = dados.data.slice(0, 7);
     if (novo && dados.tipo === 'receita') reagir('feliz', 'Oba! Dinheiro entrando! 💰', 'Uhuul, receita nova! 🎉', 'Rico! 🤑🐼');

@@ -62,7 +62,9 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
 - `chat.js` — **💬 Chat do Início** (Gemini pela ponte, `acao: 'ia'`): registra e responde perguntas. `instrucaoChat()` = `instrucaoIA('auto')` +
   formato `{resposta, lancamentos, tarefas}` + `resumoParaIA()` (totais por mês e categoria, onde mais gastou, últimos lançamentos,
   agendados, planos, bancos, agenda — nunca o extrato inteiro; ≤ 20 mil caracteres). Registros viram propostas com Salvar/Editar/✕
-  (`salvarProposta`; tarefa sem hora abre a janela). Conversa só no aparelho (`apg-chat`, 40 últimas); manda as 6 últimas como contexto.
+  (`salvarProposta`; tarefa sem hora abre a janela). Print de extrato: a IA devolve um item por linha (com `conta`: alelo/dinheiro e `recarga`;
+  data sem ano → `dataSemFuturo`); `montarFilaIA` põe a conta (ALELO/DINHEIRO) e marca `_dup` o que já está no app (mesmo tipo/valor ±1 dia);
+  "Salvar todos (N)" (`chatSalvarTodos`) grava os não duplicados; os sem subcategoria ficam para "Editar". Conversa só no aparelho (`apg-chat`, 40 últimas); manda as 6 últimas como contexto.
   Envio pelo próprio listener (`#chat-form`, sem `data-f`); `desenharChat()` redesenha só a conversa.
 - `extrato.js` — lê extratos do banco (OFX e CSV com Crédito/Débito) e sugere descrição/categoria
   (`Extrato.preparar`). Nunca grava direto: os itens vão para `ui.triagem` e a tela `vTriagem` (em

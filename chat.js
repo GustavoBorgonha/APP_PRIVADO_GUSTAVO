@@ -36,6 +36,7 @@ function htmlMsgs() {
   return Chat.msgs.map((m, k) => `<div class="chat-msg ${m.de === 'eu' ? 'eu' : 'ia'} ${m.erro ? 'erro' : ''}">
       <span>${m.de === 'eu' ? '' : '🐼 '}${esc(m.texto).replace(/\n/g, '<br>')}${m.anexo ? `<small>📎 ${esc(m.anexo)}</small>` : ''}</span>
       ${(m.propostas || []).map((p, j) => htmlProposta(p, k, j)).join('')}
+      ${(m.propostas || []).filter(p => p.estado === 'aberta' && p.tipo === 'lancamento' && !p.dados._dup).length > 1 ? `<button class="btn mini pri chat-todos" data-a="chatSalvarTodos" data-v="${k}">Salvar todos (${(m.propostas || []).filter(p => p.estado === 'aberta' && p.tipo === 'lancamento' && !p.dados._dup).length})</button>` : ''}
     </div>`).join('') + (Chat.pensando ? '<div class="chat-msg ia"><span class="chat-pensando">🐼 <i></i><i></i><i></i></span></div>' : '');
 }
 // Tudo o que o "Salvar" vai gravar na tarefa aparece no cartão (nada escondido).
@@ -51,7 +52,7 @@ function htmlProposta(p, k, j) {
   const d = p.dados, ref = `${k}|${j}`;
   const corpo = p.tipo === 'compras' ? `<b>🛒 Lista de compras</b><small>${d.itens.map(esc).join(', ')}</small>`
     : p.tipo === 'lancamento'
-    ? `<span><b>${d.tipo === 'receita' ? '+' : '−'} ${brl(+d.valor || 0)}</b> · ${esc(d.desc || 'Sem descrição')}</span><small>${esc(nomeCatSub(d))} · ${esc(fmtData(d.data))}${d.fixo ? ' · 📌 fixo' : ''}</small>`
+    ? `<span><b>${d.tipo === 'receita' ? '+' : '−'} ${brl(+d.valor || 0)}</b> · ${esc(d.desc || 'Sem descrição')}</span><small>${esc(nomeCatSub(d))} · ${esc(fmtData(d.data))}${d.meio ? ' · ' + iconeConta(d) + ' ' + esc(nomeConta(d)) : ''}${d.fixo ? ' · 📌 fixo' : ''}${d._dup && p.estado === 'aberta' ? ' · <b class="chat-dup">⚠️ parece já lançado</b>' : ''}</small>`
     : `<b>📅 ${esc(d.titulo)}</b><small>${detalhesTarefaProposta(d).map(esc).join(' · ')}</small>`;
   const estado = p.estado === 'salva' ? '<span class="chat-ok">✓ Salvo</span>' : p.estado === 'descartada' ? '<span class="muted small">Descartado</span>'
     : `<span class="chat-prop-acoes"><button class="btn mini pri" data-a="chatSalvar" data-v="${ref}">Salvar</button><button class="btn mini" data-a="chatEditar" data-v="${ref}">Editar</button><button class="x" data-a="chatDescartar" data-v="${ref}" aria-label="Descartar">✕</button></span>`;
@@ -158,7 +159,8 @@ function salvarProposta(p) {
     const valor = Math.abs(parseValor(d.valor));
     if (!valor || !String(d.desc || '').trim()) return false;
     if (!subValida(d.categoria || 'Outros', d.subcategoria)) return false;   // sem subcategoria cadastrada: abre a janela para escolher
-    db.lancamentos.push({ id: uid(), tipo: d.tipo, desc: String(d.desc).trim(), categoria: d.categoria || 'Outros', ...(d.subcategoria ? { subcategoria: d.subcategoria } : {}), valor, data: d.data || hoje(), fixo: !!d.fixo });
+    db.lancamentos.push({ id: uid(), tipo: d.tipo, desc: String(d.desc).trim(), categoria: d.categoria || 'Outros', ...(d.subcategoria ? { subcategoria: d.subcategoria } : {}), valor, data: d.data || hoje(), fixo: !!d.fixo,
+      ...(d.meio === 'beneficio' ? { ...ALELO } : d.meio === 'dinheiro' ? { ...DINHEIRO } : {}), ...(d.recarga && d.meio === 'beneficio' ? { recarga: true } : {}) });
     ui.mes = (d.data || hoje()).slice(0, 7);
     reagir(d.tipo === 'receita' ? 'feliz' : 'triste', d.tipo === 'receita' ? 'Oba! Dinheiro entrando! 💰' : 'Anotado! 📝');
     return true;
@@ -187,6 +189,14 @@ const acoesChat = {
     if (salvarProposta(p)) { p.estado = 'salva'; gravarChat(); } else editarProposta(p);
   },
   chatEditar: v => { const p = propostaDe(v); if (p) editarProposta(p); },
+  // Salva de uma vez os lançamentos do extrato lido; os que precisam de subcategoria (ou parecem já lançados) ficam para conferir um a um.
+  chatSalvarTodos: v => {
+    const m = Chat.msgs[+v]; if (!m) return;
+    let ok = 0, ficou = 0;
+    (m.propostas || []).forEach(p => { if (p.estado !== 'aberta' || p.tipo !== 'lancamento' || p.dados._dup) return; if (salvarProposta(p)) { p.estado = 'salva'; ok++; } else ficou++; });
+    gravarChat();
+    if (ficou) setTimeout(() => alert(`${ok} salvo${ok === 1 ? '' : 's'}. ${ficou} precisa${ficou === 1 ? '' : 'm'} de subcategoria: toque em "Editar" em cada um.`), 0);
+  },
   chatDescartar: v => { const p = propostaDe(v); if (p) { p.estado = 'descartada'; gravarChat(); } },
   chatLimpar: () => { if (confirm('Apagar a conversa deste aparelho?')) { Chat.msgs = []; gravarChat(); } },
 };

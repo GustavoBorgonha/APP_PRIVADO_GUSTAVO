@@ -1092,6 +1092,11 @@ async function preencherComIA(navegador, url, erros) {
       let resp;
       if (/notas fiscais/.test(pedido.instrucao)) resp = { loja: 'Mercado Bom', data: '2026-11-29', total: 16.4,
         itens: [{ nome: 'Leite', descricao: 'LEITE INT 1L', qtd: 2, preco: 5.2, total: 10.4 }, { nome: 'banana', descricao: 'BANANA PRATA KG', qtd: 1, preco: 6, total: 6 }] };
+      else if (/VOCÊ É O ASSISTENTE/.test(pedido.instrucao) && /Mensagem agora: extrato do vale/.test(pedido.texto)) resp = { resposta: 'Li o extrato:', tarefas: [], lancamentos: [
+        { tipo: 'despesa', valor: 12.99, desc: 'Unibox Dinardelli', categoria: 'Alimentação', data: '2027-12-06', conta: 'alelo' },
+        { tipo: 'despesa', valor: 95.76, desc: 'Unibox Dinardelli', categoria: 'Alimentação', data: '2026-11-25', conta: 'alelo' },
+        { tipo: 'receita', valor: 530, desc: 'Seu Benefício Caiu', categoria: 'Salário', data: '2026-11-15', conta: 'alelo', recarga: true },
+        { tipo: 'despesa', valor: 30, desc: 'Cinema', categoria: 'Lazer', data: '2026-11-29', conta: '' }] };
       else if (/VOCÊ É O ASSISTENTE/.test(pedido.instrucao) && /Mensagem agora: coloca/.test(pedido.texto)) resp = { resposta: 'Coloquei na lista:', lancamentos: [], tarefas: [], compras: ['2 leite', 'pão'] };
       else if (/VOCÊ É O ASSISTENTE/.test(pedido.instrucao)) resp = /Mensagem agora: quanto/.test(pedido.texto) ? { resposta: 'Você gastou R$ 15,00 em Transporte.', lancamentos: [], tarefas: [] }
         : { resposta: 'Anotei, confere:', lancamentos: [{ tipo: 'despesa', valor: 30, desc: 'Cinema', categoria: 'Lazer', data: '2026-11-29' }], tarefas: [] };
@@ -1134,6 +1139,17 @@ async function preencherComIA(navegador, url, erros) {
   await p.click('.chat-prop:has-text("Lista de compras") [data-a=chatSalvar]');
   await p.waitForFunction(() => db.compras.some(x => x.nome === 'Leite' && x.naLista && x.qtd === '2') && db.compras.some(x => x.nome === 'Pão' && x.naLista));
   confere(true, 'pelo chat dá para pôr itens na lista de compras');
+  // Print de extrato: um lançamento por linha, conta Alelo, recarga e aviso do que já está no app; "Salvar todos".
+  confere(pedidos.filter(x => x.acao === 'ia').pop().instrucao.includes('um item para CADA linha'), 'a IA é instruída a ler cada linha do extrato');
+  await p.fill('#chat-form input[name=texto]', 'extrato do vale');
+  await p.click('.chat-enviar');
+  await p.waitForSelector('.chat-todos');
+  confere((await p.textContent('.chat-msg:last-child')).includes('parece já lançado') && (await p.textContent('.chat-todos')).includes('(3)'), 'o que já está no app aparece marcado e fica fora do "Salvar todos"');
+  const nAntes = await p.evaluate(() => db.lancamentos.length);
+  await p.click('.chat-todos');
+  const lidos = await p.evaluate(n => db.lancamentos.slice(n), nAntes);
+  confere(lidos.length === 3 && lidos.every(l => l.meio === 'beneficio' && l.banco === 'Alelo') && lidos.some(l => l.data === '2026-12-06') &&
+    lidos.some(l => l.recarga && l.tipo === 'receita' && l.valor === 530 && l.desc === 'Recarga Alelo'), 'salvar todos: 3 lançamentos na conta Alelo, recarga marcada e data sem ano corrigida');
   await p.evaluate(() => { Chat.msgs = []; gravarChat(); render(); });
   // Nota do mercado: registra a compra e o preço de cada produto (e mostra o que encareceu).
   await p.evaluate(() => { const l = db.compras.find(x => x.nome === 'Leite'); l.precos = [{ data: '2026-11-20', valor: 4.6, loja: 'Outro' }]; salvar(); });
