@@ -294,7 +294,7 @@ function modalTarefa(t, dataInicial, pre) {
     if (nova) {
       // Quem cria já viu: só os outros recebem o aviso.
       const vistos = {}; if (e && dados.para.includes(e.id)) vistos[e.id] = new Date().toISOString();
-      db.tarefas.push({ id: 'tf-' + uid(), ...dados, vistos, feito: false, feitos: {}, criadoPor: e ? e.id : '', criadoEm: new Date().toISOString() });
+      db.tarefas.push({ id: 'tf-' + uid(), ...dados, vistos, feito: false, feitos: {}, criadoPor: e ? e.id : '', criadoEm: new Date().toISOString(), ...(pre && pre.alelo ? { alelo: true } : {}) });
       reagir('feliz', repete === 'nao' ? 'Tarefa marcada! 📅' : 'Rotina criada! 🔁');
     } else {
       // Mudou o que fazer, o dia, a hora ou a repetição: os outros precisam ver de novo.

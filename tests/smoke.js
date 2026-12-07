@@ -662,6 +662,24 @@ async function revisaoEContas(navegador, url, erros) {
   await p.evaluate(() => { db.lancamentos.push({ id: 'dn2', tipo: 'receita', desc: 'Saque', categoria: TRANSF, valor: 80, data: hoje(), ...DINHEIRO });
     confirmarItem({ tipo: 'despesa', desc: 'Saque', bruto: 'SAQUE 24H', categoria: 'Outros', valor: 80, data: hoje(), origem: 'ofx:sq2' }, { banco: 'Inter', meio: 'debito', titular: 'Ana', lote: 'lt', arquivo: 'x', em: hoje() }); });
   confere(await p.evaluate(() => db.lancamentos.find(l => l.origem === 'ofx:sq2').categoria === TRANSF), 'saque importado depois vira transferência pelo par no Dinheiro');
+  // 💳 Alelo: recarga e gastos ficam só no saldo do Alelo, fora dos totais do mês.
+  const totais = () => p.evaluate(() => { const l = lancMes(mesAtual()).filter(contaNoSaldo); return [soma(l.filter(x => x.tipo === 'receita'), x => x.valor), soma(l.filter(x => x.tipo === 'despesa'), x => x.valor)].join('|'); });
+  const antesAl = await totais();
+  await p.evaluate(() => { ui.mes = mesAtual(); render(); });
+  await p.click('[data-a=conta][data-v="Alelo|beneficio|"]');
+  await p.click('[data-a=alRecarga]'); await p.fill('dialog [name=valor]', '600'); await p.fill('dialog [name=data]', await p.evaluate(() => hoje())); await p.click('dialog >> text=Salvar');
+  await p.click('[data-a=alGasto]');
+  confere(await p.inputValue('dialog [name=conta]') === 'Alelo|beneficio|', 'gasto no Alelo já vem com a conta Alelo');
+  await p.fill('dialog [name=desc]', 'Almoço'); await p.fill('dialog [name=valor]', '40'); await p.click('dialog >> text=Salvar');
+  confere((await heroDin()).includes('560,00') && await totais() === antesAl, 'Alelo: saldo próprio (recarga − gastos) e nada entra nos totais do mês');
+  await p.click('[data-a=alRecarga]');
+  confere(await p.inputValue('dialog [name=valor]') === '600', 'recarga seguinte já vem com o último valor (dá para trocar)');
+  await p.click('dialog >> text=Cancelar');
+  confere(await p.evaluate(() => !lembreteAlelo()), 'com a recarga do mês registrada, não lembra de novo');
+  await p.click('[data-a=alLembrete]');
+  confere(await p.isChecked('dialog [name=repete][value=mensal]') && (await p.inputValue('dialog [name=data]')).endsWith('-15'), 'lembrete do Alelo: tarefa todo mês no dia 15');
+  await p.click('dialog >> text=Salvar');
+  confere(await p.evaluate(() => db.tarefas.some(t => t.alelo && t.repete === 'mensal' && t.soLembrete)) && await p.locator('[data-a=alLembrete]').count() === 0, 'lembrete criado (o botão some)');
   await ctx.close();
 }
 

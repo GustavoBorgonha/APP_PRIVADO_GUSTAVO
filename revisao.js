@@ -255,7 +255,21 @@ const ehDinheiro = l => l.meio === 'dinheiro';
 const CHAVE_DINHEIRO = chaveConta(DINHEIRO);
 const temDinheiro = () => db.lancamentos.some(ehDinheiro);
 const saldoDinheiro = () => soma(db.lancamentos.filter(ehDinheiro), l => l.tipo === 'receita' ? l.valor : -l.valor);
-const iconeConta = c => c.meio === 'dinheiro' ? '💵' : c.meio === 'credito' ? '💳' : c.banco ? '🏦' : '✍️';
+const ALELO = { banco: 'Alelo', meio: 'beneficio', titular: '' };
+const CHAVE_ALELO = chaveConta(ALELO);
+const DIA_ALELO = 15;   // dia em que a recarga cai todo mês
+const ehAlelo = l => l.meio === 'beneficio';
+const temAlelo = () => db.lancamentos.some(ehAlelo);
+const saldoAlelo = () => soma(db.lancamentos.filter(ehAlelo), l => l.tipo === 'receita' ? l.valor : -l.valor);
+const recargasAlelo = () => db.lancamentos.filter(l => ehAlelo(l) && l.tipo === 'receita' && l.recarga).sort((a, b) => a.data.localeCompare(b.data));
+// Do dia 15 em diante, enquanto a recarga do mês não foi registrada (só para quem já usa a conta Alelo).
+function lembreteAlelo() {
+  if (!temAlelo() || +hoje().slice(8) < DIA_ALELO) return null;
+  const rs = recargasAlelo();
+  if (rs.some(l => l.data.slice(0, 7) === mesAtual())) return null;
+  return { valor: rs.length ? rs[rs.length - 1].valor : 0 };
+}
+const iconeConta = c => c.meio === 'beneficio' ? '💳' : c.meio === 'dinheiro' ? '💵' : c.meio === 'credito' ? '💳' : c.banco ? '🏦' : '✍️';
 // Saque (saída do banco) ou depósito (entrada no banco) pelo texto do próprio movimento do banco.
 function saqueOuDeposito(x) {
   if (ehDinheiro(x)) return '';
@@ -275,11 +289,12 @@ const comoTransf = l => { l.categoria = TRANSF; const s = subTransf('casa'); if 
 // Campo "Conta" da janela de lançamento.
 function campoConta(l) {
   const atual = l.banco || l.meio ? chaveConta(l) : '';
-  const contas = contasDisponiveis().filter(c => c.banco && c.chave !== CHAVE_DINHEIRO);
-  if (atual && atual !== CHAVE_DINHEIRO && !contas.some(c => c.chave === atual)) contas.push({ chave: atual, banco: l.banco || '', meio: l.meio || '', titular: l.titular || '' });
+  const contas = contasDisponiveis().filter(c => c.banco && c.chave !== CHAVE_DINHEIRO && c.chave !== CHAVE_ALELO);
+  if (atual && atual !== CHAVE_DINHEIRO && atual !== CHAVE_ALELO && !contas.some(c => c.chave === atual)) contas.push({ chave: atual, banco: l.banco || '', meio: l.meio || '', titular: l.titular || '' });
   return `<label class="full">Conta<select name="conta">
     <option value="" ${atual ? '' : 'selected'}>✍️ Sem conta (lançado à mão)</option>
     <option value="${esc(CHAVE_DINHEIRO)}" ${atual === CHAVE_DINHEIRO ? 'selected' : ''}>💵 Dinheiro em casa</option>
+    <option value="${esc(CHAVE_ALELO)}" ${atual === CHAVE_ALELO ? 'selected' : ''}>💳 Alelo (fora dos totais)</option>
     ${contas.map(c => `<option value="${esc(c.chave)}" ${atual === c.chave ? 'selected' : ''}>${iconeConta(c)} ${esc(nomeConta(c))}</option>`).join('')}</select></label>`;
 }
 // Aplica a conta escolhida no lançamento (sem conta = tira banco/meio/titular).
@@ -291,7 +306,7 @@ function aplicarConta(l, chave) {
 }
 
 function modalSaque(dir) {
-  const bancos = contasDisponiveis().filter(c => c.banco && c.meio !== 'credito' && c.meio !== 'dinheiro');
+  const bancos = contasDisponiveis().filter(c => c.banco && c.meio !== 'credito' && c.meio !== 'dinheiro' && c.meio !== 'beneficio');
   const saque = dir === 'saque';
   abrirModal(`<h2>${saque ? '🏧 Saque (banco → dinheiro)' : '🏦 Depósito (dinheiro → banco)'}</h2>
     <p class="muted" style="margin-top:-6px">${saque ? 'O dinheiro sai do banco e entra no dinheiro em casa.' : 'O dinheiro sai de casa e entra no banco.'} É transferência: não conta como receita nem despesa.</p>
@@ -314,31 +329,60 @@ function modalSaque(dir) {
     ui.conta = CHAVE_DINHEIRO;
   });
 }
-function modalContarDinheiro() {
-  const atual = saldoDinheiro();
-  abrirModal(`<h2>🧮 Contar o dinheiro</h2>
-    <p class="muted" style="margin-top:-6px">Conte o dinheiro guardado em casa e informe o total. O app cria um ajuste com a diferença (fica fora de receitas e despesas).
-      Se faltar dinheiro por causa de gastos que você não anotou, lance os gastos antes.</p>
+function modalContarDinheiro(alelo) {
+  const conta = alelo ? ALELO : DINHEIRO, atual = alelo ? saldoAlelo() : saldoDinheiro();
+  abrirModal(`<h2>🧮 ${alelo ? 'Conferir o saldo do Alelo' : 'Contar o dinheiro'}</h2>
+    <p class="muted" style="margin-top:-6px">${alelo ? 'Veja o saldo no app Meu Alelo e informe aqui.' : 'Conte o dinheiro guardado em casa e informe o total.'} O app cria um ajuste com a diferença (fica fora de receitas e despesas).
+      Se a diferença for de gastos que você não anotou, lance os gastos antes.</p>
     <form class="form" data-f="modal">
-      <label class="full">Quanto tem agora (R$)<input name="valor" type="number" step="0.01" min="0" required></label>
+      <label class="full">${alelo ? 'Saldo no Meu Alelo' : 'Quanto tem agora'} (R$)<input name="valor" type="number" step="0.01" min="0" required></label>
       <p class="muted small full" style="margin:0">No app: ${din(atual)}</p>
       <div class="modal-acoes full"><button type="button" class="btn" data-a="fecharModal">Cancelar</button><button class="btn pri">Salvar</button></div>
     </form>`, d => {
     const dif = Math.round((parseValor(d.valor) - atual) * 100) / 100;
     if (Math.abs(dif) < 0.005) { setTimeout(() => alert('Bateu certinho! 🎉'), 0); return; }
-    const l = { id: uid(), tipo: dif > 0 ? 'receita' : 'despesa', desc: 'Ajuste do dinheiro (contagem)', valor: Math.abs(dif), data: hoje(), fixo: false, ...DINHEIRO };
+    const l = { id: uid(), tipo: dif > 0 ? 'receita' : 'despesa', desc: alelo ? 'Ajuste do Alelo (conferência)' : 'Ajuste do dinheiro (contagem)', valor: Math.abs(dif), data: hoje(), fixo: false, ...conta };
     comoTransf(l);
     db.lancamentos.push(l);
-    ui.conta = CHAVE_DINHEIRO;
+    ui.conta = chaveConta(conta);
   });
 }
+// Recarga mensal do Alelo: valor fixo, mas pode mudar com os anos — vem preenchido com o da última recarga.
+function modalRecargaAlelo() {
+  const rs = recargasAlelo(), ultima = rs[rs.length - 1];
+  const dia15 = `${mesAtual()}-${String(DIA_ALELO).padStart(2, '0')}`;
+  abrirModal(`<h2>💳 Recarga do Alelo</h2>
+    <p class="muted" style="margin-top:-6px">Confira no app Meu Alelo quanto caiu e registre aqui. Fica só no saldo do Alelo, fora dos totais do mês.</p>
+    <form class="form" data-f="modal">
+      <label>Valor (R$)<input name="valor" type="number" step="0.01" min="0.01" required value="${ultima ? ultima.valor : ''}"></label>
+      <label>Data<input name="data" type="date" required value="${hoje() >= dia15 ? dia15 : hoje()}"></label>
+      ${ultima ? `<p class="muted small full" style="margin:0">Última recarga: ${din(ultima.valor)} em ${fmtData(ultima.data)}. Se o valor mudou, é só trocar.</p>` : ''}
+      <div class="modal-acoes full"><button type="button" class="btn" data-a="fecharModal">Cancelar</button><button class="btn pri">Salvar</button></div>
+    </form>`, d => {
+    const valor = Math.abs(parseValor(d.valor));
+    if (!valor) { alert('Informe o valor.'); return false; }
+    const l = { id: uid(), tipo: 'receita', desc: 'Recarga Alelo', valor, data: d.data, fixo: false, recarga: true, ...ALELO };
+    comoTransf(l);
+    db.lancamentos.push(l);
+    ui.conta = CHAVE_ALELO;
+  });
+}
+// Lembrete no Telegram todo dia 15 (tarefa do Calendário, só lembrete); abre a janela para conferir antes de salvar.
+function lembreteAleloTarefa() {
+  const ja = (db.tarefas || []).find(t => t.alelo);
+  if (ja) return alert('O lembrete do Alelo já está na Agenda.');
+  let data = `${mesAtual()}-${String(DIA_ALELO).padStart(2, '0')}`;
+  if (data < hoje()) data = `${mesDesloc(mesAtual(), 1)}-${String(DIA_ALELO).padStart(2, '0')}`;
+  modalTarefa(null, data, { titulo: '💳 Conferir o Alelo e registrar a recarga no app', data, hora: '09:00', repete: 'mensal', soLembrete: true, alelo: true });
+}
 
-const nomeConta = c => c.meio === 'dinheiro' ? 'Dinheiro em casa' : c.banco ? `${c.banco} ${c.meio === 'credito' ? 'cartão' : c.meio === 'debito' ? 'conta' : ''}`.trim() + (c.titular ? ' · ' + c.titular : '') : 'Lançados à mão';
+const nomeConta = c => c.meio === 'beneficio' ? 'Alelo' : c.meio === 'dinheiro' ? 'Dinheiro em casa' : c.banco ? `${c.banco} ${c.meio === 'credito' ? 'cartão' : c.meio === 'debito' ? 'conta' : ''}`.trim() + (c.titular ? ' · ' + c.titular : '') : 'Lançados à mão';
 
 function vContas() {
   const volta = `<button class="btn mini voltar" data-a="aba" data-v="financas">${IC.voltar} Finanças</button>`;
   const contas = contasDisponiveis();
   if (!contas.some(x => x.chave === CHAVE_DINHEIRO)) contas.push({ chave: CHAVE_DINHEIRO, ...DINHEIRO, n: 0 });
+  if (!contas.some(x => x.chave === CHAVE_ALELO)) contas.push({ chave: CHAVE_ALELO, ...ALELO, n: 0 });
   if (!contas.length) return `<div class="topo"><div>${volta}<h1 style="margin-top:10px">Conta corrente</h1></div></div>
     <div class="card vazio">${panda('preguica')}Nenhum lançamento ainda. Importe um extrato para ver a conta aqui.</div>`;
   const c = contas.find(x => x.chave === ui.conta) || contas[0];
@@ -401,6 +445,10 @@ function vContas() {
     ${c.chave === CHAVE_DINHEIRO ? `<div class="acoes rolavel" style="margin-bottom:16px">
       <button class="btn pri" data-a="dinGasto">− Gasto em dinheiro</button><button class="btn" data-a="dinSaque" data-v="saque">🏧 Saque</button>
       <button class="btn" data-a="dinSaque" data-v="deposito">🏦 Depósito</button><button class="btn" data-a="dinContar">🧮 Contar o dinheiro</button></div>` : ''}
+    ${c.chave === CHAVE_ALELO ? `<div class="acoes rolavel" style="margin-bottom:8px">
+      <button class="btn pri" data-a="alGasto">− Gasto no Alelo</button><button class="btn" data-a="alRecarga">💳 Recarga do mês</button>
+      <button class="btn" data-a="alConferir">🧮 Conferir saldo</button>${(db.tarefas || []).some(t => t.alelo) ? '' : '<button class="btn" data-a="alLembrete">🔔 Lembrete todo dia 15</button>'}</div>
+      <p class="muted small" style="margin:0 0 16px">O Alelo fica fora das receitas, despesas e do saldo do mês: aqui você acompanha só o saldo do cartão.</p>` : ''}
     <div class="hero compacto">
       <div class="hero-txt">
         <div class="rot">Saldo ${tudo ? 'atual' : `no fim de ${NOMES_MES[+mes - 1]}`} · ${esc(nomeConta(c))} ${botaoOlho()}</div>
@@ -430,5 +478,10 @@ const acoesContas = {
   dinGasto: () => modalLanc(null, 'despesa', { ...DINHEIRO }),
   dinSaque: v => modalSaque(v),
   dinContar: () => modalContarDinheiro(),
+  alGasto: () => modalLanc(null, 'despesa', { ...ALELO }),
+  alRecarga: () => modalRecargaAlelo(),
+  alConferir: () => modalContarDinheiro(true),
+  alLembrete: () => lembreteAleloTarefa(),
+  verAlelo: () => { acoes.aba('contas'); ui.conta = CHAVE_ALELO; },
   verDinheiro: () => { acoes.aba('contas'); ui.conta = CHAVE_DINHEIRO; },
 };

@@ -49,7 +49,9 @@ const catPorNome = (nome, tipo) => {
   return l.find(c => serveTipo(c, tipo)) || l[0];
 };
 const ehTransf = l => l.categoria === TRANSF;
-const contaNoSaldo = l => !ehTransf(l);
+// Alelo (vale-refeição/alimentação, meio "beneficio"): fica só no saldo da conta Alelo, fora de todos os totais do mês.
+const ehBeneficio = l => l.meio === 'beneficio';
+const contaNoSaldo = l => !ehTransf(l) && !ehBeneficio(l);
 
 const TIPOS = {
   viagem: {
@@ -412,7 +414,7 @@ function itemExtrato(x, opc = {}) {
     <span class="mov-ic ${tipoMov(x.tipo)}">${iconeCat(x.categoria, x.tipo)}</span>
     <span class="mov-txt"><strong>${esc(x.desc)}${x.fixo ? ' <span class="fixo" title="Lançamento fixo">🔁</span>' : ''}</strong>
       <small>${esc(nomeCatSub(x))}${opc.data ? ' · ' + fmtData(x.data).slice(0, 5) : ''}${x.cidade ? ' · 📍 ' + esc(x.cidade) : ''}${rotuloOrigem(x) ? ' · ' + esc(rotuloOrigem(x)) : ''}</small></span>
-    <span class="mov-val ${ehTransf(x) ? 'transf' : x.tipo === 'receita' ? 'pos' : ''}" ${ehTransf(x) ? 'title="Transferência: não entra no saldo"' : ''}>${x.tipo === 'receita' ? '+' : '−'} ${din(x.valor)}</span>
+    <span class="mov-val ${!contaNoSaldo(x) ? 'transf' : x.tipo === 'receita' ? 'pos' : ''}" ${ehBeneficio(x) ? 'title="Alelo: fica fora dos totais do mês"' : ehTransf(x) ? 'title="Transferência: não entra no saldo"' : ''}>${x.tipo === 'receita' ? '+' : '−'} ${din(x.valor)}</span>
     ${opc.apagar ? `<button class="x" data-a="apagarLanc" data-v="${x.id}" title="Apagar" aria-label="Apagar lançamento">✕</button>` : ''}
   </div>`;
 }
@@ -491,6 +493,8 @@ function cartaoCompromissos() {
   (typeof minhasPendencias === 'function' ? minhasPendencias() : []).forEach(o => itens.push(linha('📅', esc(o.t.titulo), quandoTarefa(o.t, o.data), 'aba', 'calendario')));
   ocorrencias(somaDias(hoje(), 7)).filter(o => o.estado === 'pendente' && o.data >= hoje()).forEach(o =>
     itens.push(linha(o.a.tipo === 'receita' ? '💰' : '🗓️', `${esc(o.a.desc)} · ${din(o.a.valor)}`, rotuloVencimento(o.data), 'aba', 'agenda')));
+  const al = lembreteAlelo();
+  if (al) itens.push(linha('💳', `Recarga do Alelo · ${al.valor ? din(al.valor) : 'informar valor'}`, 'Dia 15 · toque para conferir e registrar', 'alRecarga', undefined, 'alerta'));
   const semSub = lancsSemSub().length;
   if (semSub) itens.push(linha('🗂️', `${semSub} lançamento${semSub === 1 ? '' : 's'} sem subcategoria`, 'Toque para escolher (Arrumar dados)', 'aba', 'arrumar'));
   db.planos.forEach(p => { const r = metaDoMes(p); if (r && r.falta > 0.009) itens.push(linha('🎯', `Guardar ${din(r.falta)} para ${esc(p.nome)}`, `meta deste mês: ${din(r.alvo)} · já guardou ${din(r.esteMes)}`, 'abrirPlano', p.id)); });
