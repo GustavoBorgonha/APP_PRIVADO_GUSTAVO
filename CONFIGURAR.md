@@ -37,6 +37,14 @@ No Firebase: **Authentication → Configurações → Domínios autorizados → 
 endereço do site, sem `https://` (hoje: `appgustavo.gustavo13bor.workers.dev`). Sem isso o login com
 Google é bloqueado.
 
+**Tire da lista os endereços antigos.** Na mesma tela, apague (ícone de lixeira) qualquer endereço de onde o app
+**não** é mais publicado — por exemplo um `….netlify.app` ou um `….github.io` da época antes do Cloudflare. Deixe só:
+`localhost`, os dois do próprio Firebase (`projetogustavoapp-88b20.firebaseapp.com` e `projetogustavoapp-88b20.web.app`)
+e o endereço atual do Cloudflare. Por quê: o Firebase entrega o login a qualquer site dessa lista. Se um endereço antigo
+for abandonado e alguém registrar o mesmo nome, esse site poderia pegar o login de vocês.
+Faça isso **antes** de apagar um site antigo no Netlify (apagar libera o nome para outra pessoa).
+Se algum celular ainda tiver o app instalado pelo endereço antigo, desinstale e instale de novo pelo endereço atual.
+
 ## 4. Deixar o repositório privado
 
 No GitHub: **Settings → General → Danger Zone → Change repository visibility → Private**.
