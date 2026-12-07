@@ -347,6 +347,15 @@ function modalContarDinheiro(alelo) {
     ui.conta = chaveConta(conta);
   });
 }
+// Recarga prevista no mês que está na tela (ainda não registrada): só aviso, não entra no saldo até registrar.
+function proximaRecargaAlelo() {
+  const rs = recargasAlelo(), ultima = rs[rs.length - 1];
+  if (!ultima || ui.contaTudo || ui.mes < mesAtual() || rs.some(l => l.data.slice(0, 7) === ui.mes)) return '';
+  const dia = `${ui.mes}-${String(DIA_ALELO).padStart(2, '0')}`, ja = hoje() >= dia;
+  return `<p class="tri-aviso" style="margin:0 0 16px">📅 Recarga prevista: <b>${fmtData(dia)}</b> · ${din(ultima.valor)}. ${ja
+    ? 'Já passou do dia: confira no Meu Alelo e registre. <button class="link" data-a="alRecarga">Registrar agora</button>'
+    : 'Ela entra no saldo quando você registrar (o Início lembra no dia).'}</p>`;
+}
 // Recarga mensal do Alelo: valor fixo, mas pode mudar com os anos — vem preenchido com o da última recarga.
 function modalRecargaAlelo() {
   const rs = recargasAlelo(), ultima = rs[rs.length - 1];
@@ -448,7 +457,8 @@ function vContas() {
     ${c.chave === CHAVE_ALELO ? `<div class="acoes rolavel" style="margin-bottom:8px">
       <button class="btn pri" data-a="alGasto">− Gasto no Alelo</button><button class="btn" data-a="alRecarga">💳 Recarga do mês</button>
       <button class="btn" data-a="alConferir">🧮 Conferir saldo</button>${(db.tarefas || []).some(t => t.alelo) ? '' : '<button class="btn" data-a="alLembrete">🔔 Lembrete todo dia 15</button>'}</div>
-      <p class="muted small" style="margin:0 0 16px">O Alelo fica fora das receitas, despesas e do saldo do mês: aqui você acompanha só o saldo do cartão.</p>` : ''}
+      <p class="muted small" style="margin:0 0 16px">O Alelo fica fora das receitas, despesas e do saldo do mês: aqui você acompanha só o saldo do cartão.</p>
+      ${proximaRecargaAlelo()}` : ''}
     <div class="hero compacto">
       <div class="hero-txt">
         <div class="rot">Saldo ${tudo ? 'atual' : `no fim de ${NOMES_MES[+mes - 1]}`} · ${esc(nomeConta(c))} ${botaoOlho()}</div>

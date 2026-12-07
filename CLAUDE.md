@@ -121,7 +121,7 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   `contaNoSaldo`, app.js) — só o saldo próprio na Conta corrente (`saldoAlelo`) e em Bancos e cartões. Botões: "− Gasto no Alelo", "💳 Recarga
   do mês" (`modalRecargaAlelo`: `recarga: true`, TRANSF, valor vem do último — fixo, mas pode mudar), "🧮 Conferir saldo" (`modalContarDinheiro(true)`)
   e "🔔 Lembrete todo dia 15" (`lembreteAleloTarefa`: tarefa mensal só lembrete, `t.alelo`). Do dia 15 (`DIA_ALELO`) até registrar a recarga do
-  mês, aparece nos compromissos do Início (`lembreteAlelo`).
+  mês, aparece nos compromissos do Início (`lembreteAlelo`); no mês atual/seguintes sem recarga, a conta mostra "Recarga prevista" (`proximaRecargaAlelo`, só aviso).
 - `agenda.js` — **Lançamentos futuros** (aba interna `agenda`, aberta por Finanças): `db.agendados` (coleção
   `agendados`), cada um uma regra (`inicio`, `repete`: nao/mensal/semanal/anual, `ate` opcional) com `feitos`
   por data (`pago` com `lancId` ou `pulado`). Ocorrências (`ocorrencias`/`vencidos`) NÃO entram no saldo; as

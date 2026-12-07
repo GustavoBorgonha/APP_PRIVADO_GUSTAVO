@@ -676,6 +676,9 @@ async function revisaoEContas(navegador, url, erros) {
   confere(await p.inputValue('dialog [name=valor]') === '600', 'recarga seguinte já vem com o último valor (dá para trocar)');
   await p.click('dialog >> text=Cancelar');
   confere(await p.evaluate(() => !lembreteAlelo()), 'com a recarga do mês registrada, não lembra de novo');
+  await p.evaluate(() => { ui.mes = mesDesloc(mesAtual(), 1); render(); });
+  confere((await p.textContent('main')).includes('Recarga prevista') && (await heroDin()).includes('560,00'), 'mês seguinte mostra a recarga prevista (sem somar no saldo)');
+  await p.evaluate(() => { ui.mes = mesAtual(); render(); });
   await p.click('[data-a=alLembrete]');
   confere(await p.isChecked('dialog [name=repete][value=mensal]') && (await p.inputValue('dialog [name=data]')).endsWith('-15'), 'lembrete do Alelo: tarefa todo mês no dia 15');
   await p.click('dialog >> text=Salvar');
