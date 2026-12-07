@@ -419,7 +419,8 @@ function cartaoBancos() {
 // Transações ainda pendentes no banco (da última importação): só para conferir, não entram no saldo.
 function blocoPendentes() {
   const r = lerAuto(), lista = Array.isArray(r.listaPend) ? r.listaPend.filter(x => x && typeof x === 'object') : [];
-  if (!lista.length) return '';
+  // Importação feita antes desta versão: sabe quantas são, mas não guardou a lista.
+  if (!lista.length) return r.pendentes > 0 && !Array.isArray(r.listaPend) ? `<div class="pl-novas-faixa"><span>⏳ <b>${r.pendentes} pendente${r.pendentes > 1 ? 's' : ''}</b> no banco</span><button class="btn mini" data-a="pluggyImportar">Ver lista</button></div>` : '';
   const quando = r.em ? fmtQuando(new Date(r.em).toISOString()) : '';
   return `<details class="pl-invest pl-pend"><summary><span>⏳ Pendentes no banco<small>${lista.length} transaç${lista.length === 1 ? 'ão' : 'ões'} · ainda não entram no saldo</small></span><b>${din(soma(lista, x => (x.tipo === 'receita' ? 1 : -1) * (Number(x.valor) || 0)))}</b></summary>
     ${lista.map(x => `<div class="pl-linha pl-sub"><span>${esc(x.desc)}<small>${fmtData(x.data)}${typeof x.hora === 'string' && /^\d\d:\d\d$/.test(x.hora) ? ' ' + esc(x.hora) : ''} · ${esc(x.conta || '')}</small></span><b class="mov-val ${x.tipo === 'receita' ? 'pos' : ''}">${x.tipo === 'receita' ? '+' : '−'}${din(Number(x.valor) || 0)}</b></div>`).join('')}
