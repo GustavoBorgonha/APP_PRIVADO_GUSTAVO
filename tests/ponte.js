@@ -2,7 +2,7 @@
 // Uso: node tests/ponte.js
 const vm = require('vm'), fs = require('fs'), crypto = require('crypto');
 let src = fs.readFileSync(process.argv[2] || require('path').join(__dirname, '..', 'apps-script', 'Codigo.gs'), 'utf8').replace("'COLE_AQUI_O_TOKEN_DO_BOTFATHER'", "'123:abc'");
-const props = {}, cache = {}, fetches = [], enviados = []; let updates = [];
+const props = {}, cache = {}, fetches = [], enviados = []; let updates = [], getUpdatesN = 0;
 const ctx = {
   PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; }, setProperties: o => Object.assign(props, o), getProperties: () => ({ ...props }), getKeys: () => Object.keys(props) }) },
   CacheService: { getScriptCache: () => ({ get: k => cache[k] ?? null, put: (k, v) => { cache[k] = v; } }) },
@@ -12,7 +12,12 @@ const ctx = {
     formatDate: () => '2026-12-03' },
   UrlFetchApp: { fetch: (url, o) => {
     fetches.push(url.split('?')[0]);
-    if (url.includes('getUpdates')) { const r = updates; updates = []; return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ ok: true, result: r }) }; }
+    if (url.includes('getUpdates')) {   // como o Telegram: só a partir do offset e no máximo "limit" (padrão 100)
+      const q = JSON.parse(o.payload || '{}'); getUpdatesN++;
+      updates = updates.filter(u => !(q.offset > u.update_id));
+      const r = updates.slice(0, q.limit || 100);
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ ok: true, result: r }) };
+    }
     if (url.includes('sendMessage')) { enviados.push(JSON.parse(o.payload)); return { getResponseCode: () => 200, getContentText: () => '{"ok":true}' }; }
     if (url.includes('getMe')) return { getResponseCode: () => 200, getContentText: () => '{"ok":true,"result":{"username":"RoboTeste"}}' };
     if (url.includes('firestore.googleapis.com')) {
@@ -81,6 +86,16 @@ chats = ctx.lerTelegram();
 ok(chats._grupo === -100 && chats.p2 === 222, 'código já usado não vale de novo');
 const est2 = vm.runInContext('estadoTelegram({ pessoas: ["p1", "p2"] })', ctx);
 ok(est2.codigos && !est2.codigos.p1 && !est2.codigos.p2 && !est2.codigos._grupo, 'quem já está ligado não recebe código novo');
+// Robô lotado de mensagens: o "/start" de quem é da casa não fica preso atrás de 350 mensagens de estranhos.
+const estFila = vm.runInContext('estadoTelegram({ pessoas: ["p1", "p2", "p3"] })', ctx);
+const baseF = 1000, offAntes = props.tgOffset; updates = [];
+for (let i = 0; i < 350; i++) updates.push(msg(5000 + i, "private", "oi " + i, baseF + i));
+updates.push(msg(333, 'private', '/start ' + estFila.codigos.p3, baseF + 350));
+getUpdatesN = 0; const env0 = enviados.length;
+chats = ctx.lerTelegram();
+ok(chats.p3 === 333 && getUpdatesN === 4 && enviados.length - env0 === 1, 'robô lotado (350 mensagens de estranhos): o "/start" da casa entra na mesma rodada (' + getUpdatesN + ' páginas)');
+ok(updates.length === 0 || updates.every(u => u.update_id < Number(props.tgOffset)), 'a fila do Telegram é esvaziada até o fim');
+props.tgOffset = offAntes;   // volta o ponteiro da fila para os testes seguintes
 props.tgCodigos = JSON.stringify({ ['b'.repeat(40)]: { alvo: 'p2', ate: Date.now() + 6e5 } });
 updates = [msg(888, 'private', '/start ' + 'b'.repeat(40), 9)];
 chats = ctx.lerTelegram();

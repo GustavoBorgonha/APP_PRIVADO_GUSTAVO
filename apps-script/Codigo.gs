@@ -253,10 +253,18 @@ function lerTelegram() {
   const chats = JSON.parse(props.getProperty('tgChats') || '{}');
   const cods = codigosTg(), cache = CacheService.getScriptCache();
   const offset = Number(props.getProperty('tgOffset') || 0);
-  const j = telegram('getUpdates', { offset: offset, timeout: 0, allowed_updates: ['message'] });
-  if (!j.ok) throw new Error('Telegram: ' + (j.description || 'erro'));
-  let ultimo = offset - 1;
-  (j.result || []).forEach(function (u) {
+  // Lê até 5 páginas de 100 por vez: se alguém lotar o robô de mensagens, o "/start" de vocês não fica preso no fim da fila.
+  let ultimo = offset - 1, lista = [];
+  for (let pag = 0; pag < 5; pag++) {
+    const j = telegram('getUpdates', { offset: ultimo + 1, timeout: 0, limit: 100, allowed_updates: ['message'] });
+    if (!j.ok) { if (pag === 0) throw new Error('Telegram: ' + (j.description || 'erro')); break; }
+    const r = j.result || [];
+    r.forEach(function (u) { ultimo = Math.max(ultimo, u.update_id); });
+    lista = lista.concat(r);
+    if (r.length < 100) break;
+  }
+  ultimo = offset - 1;
+  lista.forEach(function (u) {
     ultimo = Math.max(ultimo, u.update_id);
     const m = u.message; if (!m || !m.chat) return;
     if (m.migrate_to_chat_id && chats._grupo === m.chat.id) chats._grupo = m.migrate_to_chat_id;   // grupo virou supergrupo

@@ -128,7 +128,7 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   ponte esquece chats de quem não é pessoa): `/start` sem código válido é ignorado (resposta no máx. 1x/6h por chat e 20/h no total);
   ligação existente nunca é trocada por código: "Desconectar" (`calDesligarTg` → `estadoTelegram({ desligar })`, apaga também os
   códigos pendentes) antes de ligar outro chat. Antes,
-  qualquer um no Telegram podia mandar `/start grupo` e roubar os avisos. A ponte lê `/start` com `getUpdates` e guarda
+  qualquer um no Telegram podia mandar `/start grupo` e roubar os avisos. A ponte lê `/start` com `getUpdates` (até 5 páginas de 100 por vez, para um robô lotado de mensagens não prender o `/start` da casa) e guarda
   o chat nas Propriedades do script (`tgChats`). Grupo do casal (recomendado): link `t.me/<robô>?startgroup=<código>` (só vale em
   grupo) → `tgChats._grupo`; aviso do banco e resumo da semana vão só ao grupo ou às pessoas cadastradas (`destinosCasa`); com grupo, cada tarefa e o resumo das 8h vão uma vez só para o grupo ("Para: Gustavo e Sara"). `estadoTg`/`carregarTg` (acao `telegram`) mostram quem está conectado.
   `avisarTarefas()` (chamado em `salvar()`) manda as tarefas abertas + pessoas para a ponte (`acao: 'tarefas'`; só quando
