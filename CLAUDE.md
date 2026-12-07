@@ -291,7 +291,7 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   A ponte (`conferirLogin`) olha o login antes de gastar UrlFetch (`previaLogin`: projeto `FIREBASE_PROJETO`, validade, e-mail) e
   para após 60 recusas/hora — a vaga é reservada sob trava ANTES do UrlFetch (pedidos simultâneos não passam) e devolvida se
   o login for aceito; quem já entrou antes (uid em `uidsVerificados`, guardado após o Firebase aceitar) tem limite próprio (30/h),
-  então logins falsos de estranhos não trancam a casa. Apagar custo/aporte/tarefa do plano pede confirmação.
+  então logins falsos de estranhos não trancam a casa; Firebase fora do ar/sem cota (429/5xx) devolve a vaga de quem já entrou. Apagar custo/aporte/tarefa do plano pede confirmação.
   **Firebase em `vendor/firebase/`** (cópia fixa do 10.12.2, ver LEIA-ME de lá; o teste simula essa pasta). **Uma lista de acesso só**:
   a ponte confere o login lendo `acesso/permitidos` no Firestore com o token da pessoa (as regras deixam quem está na lista ler) —
   não existe mais `EMAILS_PERMITIDOS`. **Faxina na entrada** (`limpo`/`limparColecao`/`limparDb`/`limparTriagem` em app.js): nuvem,
