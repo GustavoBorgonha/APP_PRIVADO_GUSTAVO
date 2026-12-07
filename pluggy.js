@@ -411,6 +411,7 @@ function cartaoBancos() {
     ${invest.length ? `<details class="pl-invest"><summary><span>📈 Investimentos<small>${invest.length} aplicaç${invest.length === 1 ? 'ão' : 'ões'}</small></span><b>${din(soma(invest, v => v.saldo))}</b></summary>
       ${invest.map(v => `<div class="pl-linha pl-sub"><span>${esc(v.nome)}<small>${esc(v.subtipo || v.tipo || '')}${v.vencimento ? ' · vence ' + fmtData(v.vencimento) : ''}</small></span><b>${din(v.saldo)}</b></div>`).join('')}</details>` : ''}
     ${bancos.length || invest.length ? `<div class="pl-linha total"><span>Total nos bancos</span><b>${din(totalBancos)}</b></div>` : ''}
+    ${temDinheiro() ? `<div class="pl-linha" data-a="verDinheiro" role="button" tabindex="0" style="cursor:pointer"><span>💵 Dinheiro em casa<small>conta do app · fora do total dos bancos</small></span><b>${din(saldoDinheiro())}</b></div>` : ''}
     ${cartoes.map(linhaCartao).join('')}
   </div>`;
 }

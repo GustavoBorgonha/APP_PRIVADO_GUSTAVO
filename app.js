@@ -707,6 +707,8 @@ function confirmarItem(i, t = ui.triagem) {
   if (m.conta) l.loteConta = m.conta;
   if (typeof m.saldoFinal === 'number') { l.loteSaldo = m.saldoFinal; l.loteSaldoData = m.saldoData || ''; }
   if (m.geradoEm) l.loteGerado = m.geradoEm + (m.geradoHora ? ' ' + m.geradoHora : '');
+  // Saque/depósito que você já anotou no 💵 Dinheiro: o lado do banco é transferência (senão o gasto contaria duas vezes).
+  if (!i.catManual && l.categoria !== TRANSF && parNoDinheiro(l)) comoTransf(l);
   db.lancamentos.push(l);
   Object.assign(i, { estado: 'ok', lancId: l.id, desc, valor, categoria: l.categoria });
 }
@@ -1458,6 +1460,7 @@ function modalLanc(l, tipoInicial, pre) {
         <button type="button" class="link mini-link" data-a="irCategorias">Criar ou editar categorias</button></label>
       <label>Subcategoria<span id="lanc-sub-caixa">${campoSub('name="subcategoria"', l.categoria || 'Outros', l.subcategoria, 'lanc-sub-dl')}</span></label>
       <label>Data<input name="data" type="date" required value="${l.data}"></label>
+      ${campoConta(l)}
       <label class="full" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="fixo" ${l.fixo ? 'checked' : ''} style="margin:0"> Lançamento fixo (repete todo mês)</label>
       <div class="modal-acoes full"><button type="button" class="btn" data-a="fecharModal">Cancelar</button><button class="btn pri">Salvar</button></div>
     </form>`, d => {
@@ -1465,7 +1468,8 @@ function modalLanc(l, tipoInicial, pre) {
     const dados = { tipo: d.tipo, desc: d.desc.trim(), categoria: d.categoria.trim() || 'Outros', subcategoria: sub, valor: parseValor(d.valor), data: d.data, fixo: !!d.fixo };
     if (!subValida(dados.categoria, sub)) { avisoSub(dados.categoria); return false; }
     if (!sub) delete dados.subcategoria;
-    if (novo) db.lancamentos.push({ id: uid(), ...dados }); else { Object.assign(l, dados); if (!sub) delete l.subcategoria; }
+    if (novo) { const n = { id: uid(), ...dados }; aplicarConta(n, d.conta); db.lancamentos.push(n); }
+    else { Object.assign(l, dados); if (!sub) delete l.subcategoria; aplicarConta(l, d.conta); }
     ui.mes = dados.data.slice(0, 7);
     if (novo && dados.tipo === 'receita') reagir('feliz', 'Oba! Dinheiro entrando! 💰', 'Uhuul, receita nova! 🎉', 'Rico! 🤑🐼');
     else if (novo && dados.valor >= 1000) reagir('bravo', 'Eita! Que gastão! 😤', 'Mil reais?! Hmpf! 😤');

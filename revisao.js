@@ -247,11 +247,98 @@ function contasDisponiveis() {
   });
   return [...m.values()].sort((a, b) => (!a.banco) - (!b.banco) || b.n - a.n);
 }
-const nomeConta = c => c.banco ? `${c.banco} ${c.meio === 'credito' ? 'cartão' : c.meio === 'debito' ? 'conta' : ''}`.trim() + (c.titular ? ' · ' + c.titular : '') : 'Lançados à mão';
+/* 💵 Dinheiro em casa: uma conta sem banco (banco "Dinheiro", meio "dinheiro"). Gastos em dinheiro entram nela como
+   qualquer lançamento; saque e depósito são transferências (o lado do banco vira TRANSF quando acha o par); "Contar o
+   dinheiro" acerta o saldo com um ajuste que fica fora de receitas/despesas. */
+const DINHEIRO = { banco: 'Dinheiro', meio: 'dinheiro', titular: '' };
+const ehDinheiro = l => l.meio === 'dinheiro';
+const CHAVE_DINHEIRO = chaveConta(DINHEIRO);
+const temDinheiro = () => db.lancamentos.some(ehDinheiro);
+const saldoDinheiro = () => soma(db.lancamentos.filter(ehDinheiro), l => l.tipo === 'receita' ? l.valor : -l.valor);
+const iconeConta = c => c.meio === 'dinheiro' ? '💵' : c.meio === 'credito' ? '💳' : c.banco ? '🏦' : '✍️';
+// Saque (saída do banco) ou depósito (entrada no banco) pelo texto do próprio movimento do banco.
+function saqueOuDeposito(x) {
+  if (ehDinheiro(x)) return '';
+  const t = semAcentoApp(`${x.operacao || ''} ${x.bruto || ''} ${x.desc || ''}`);
+  if (x.tipo === 'despesa' && /\bsaque/.test(t)) return 'saque';
+  if (x.tipo === 'receita' && /\bdeposito/.test(t) && !/pix|ted\b|doc\b|transf/.test(t)) return 'deposito';
+  return '';
+}
+// O movimento do Dinheiro que corresponde a um saque/depósito do banco (mesmo valor, sentido contrário, até 3 dias).
+const parNoDinheiro = (x, lista = db.lancamentos) => saqueOuDeposito(x) ? lista.find(d => ehDinheiro(d) && d.categoria === TRANSF && d.tipo !== x.tipo &&
+  Math.abs(d.valor - x.valor) < 0.005 && Math.abs(diasEntre(d.data, x.data)) <= 3) : null;
+// Do lado do Dinheiro: o saque/depósito do banco que ainda não virou transferência.
+const parNoBanco = (d, banco) => db.lancamentos.find(x => x.categoria !== TRANSF && !x.catManual && x.tipo !== d.tipo && Math.abs(x.valor - d.valor) < 0.005 &&
+  Math.abs(diasEntre(x.data, d.data)) <= 3 && saqueOuDeposito(x) && (!banco || chaveConta(x) === banco));
+const comoTransf = l => { l.categoria = TRANSF; const s = subTransf('casa'); if (s) l.subcategoria = s; else delete l.subcategoria; };
+
+// Campo "Conta" da janela de lançamento.
+function campoConta(l) {
+  const atual = l.banco || l.meio ? chaveConta(l) : '';
+  const contas = contasDisponiveis().filter(c => c.banco && c.chave !== CHAVE_DINHEIRO);
+  if (atual && atual !== CHAVE_DINHEIRO && !contas.some(c => c.chave === atual)) contas.push({ chave: atual, banco: l.banco || '', meio: l.meio || '', titular: l.titular || '' });
+  return `<label class="full">Conta<select name="conta">
+    <option value="" ${atual ? '' : 'selected'}>✍️ Sem conta (lançado à mão)</option>
+    <option value="${esc(CHAVE_DINHEIRO)}" ${atual === CHAVE_DINHEIRO ? 'selected' : ''}>💵 Dinheiro em casa</option>
+    ${contas.map(c => `<option value="${esc(c.chave)}" ${atual === c.chave ? 'selected' : ''}>${iconeConta(c)} ${esc(nomeConta(c))}</option>`).join('')}</select></label>`;
+}
+// Aplica a conta escolhida no lançamento (sem conta = tira banco/meio/titular).
+function aplicarConta(l, chave) {
+  if (chave === undefined || chave === (l.banco || l.meio ? chaveConta(l) : '')) return;
+  if (!chave) { delete l.banco; delete l.meio; delete l.titular; return; }
+  const [banco, meio, titular] = String(chave).split('|');
+  Object.assign(l, { banco: banco || '', meio: meio || '', titular: titular || '' });
+}
+
+function modalSaque(dir) {
+  const bancos = contasDisponiveis().filter(c => c.banco && c.meio !== 'credito' && c.meio !== 'dinheiro');
+  const saque = dir === 'saque';
+  abrirModal(`<h2>${saque ? '🏧 Saque (banco → dinheiro)' : '🏦 Depósito (dinheiro → banco)'}</h2>
+    <p class="muted" style="margin-top:-6px">${saque ? 'O dinheiro sai do banco e entra no dinheiro em casa.' : 'O dinheiro sai de casa e entra no banco.'} É transferência: não conta como receita nem despesa.</p>
+    <form class="form" data-f="modal">
+      <label>Valor (R$)<input name="valor" type="number" step="0.01" min="0.01" required></label>
+      <label>Data<input name="data" type="date" required value="${hoje()}"></label>
+      <label class="full">${saque ? 'Sacado de' : 'Depositado em'}<select name="banco"><option value="">Não informar</option>
+        ${bancos.map(c => `<option value="${esc(c.chave)}">${iconeConta(c)} ${esc(nomeConta(c))}</option>`).join('')}</select></label>
+      <div class="modal-acoes full"><button type="button" class="btn" data-a="fecharModal">Cancelar</button><button class="btn pri">Salvar</button></div>
+    </form>`, d => {
+    const valor = Math.abs(parseValor(d.valor));
+    if (!valor) { alert('Informe o valor.'); return false; }
+    const b = bancos.find(c => c.chave === d.banco);
+    const l = { id: uid(), tipo: saque ? 'receita' : 'despesa', desc: (saque ? 'Saque' : 'Depósito') + (b ? ' · ' + b.banco : ''), valor, data: d.data, fixo: false, ...DINHEIRO };
+    comoTransf(l);
+    db.lancamentos.push(l);
+    // O movimento do banco (se já chegou) deixa de ser despesa/receita.
+    const par = parNoBanco(l, b ? b.chave : '');
+    if (par) { comoTransf(par); setTimeout(() => alert(`O ${saque ? 'saque' : 'depósito'} do banco (${par.desc}, ${fmtData(par.data)}) também virou transferência.`), 0); }
+    ui.conta = CHAVE_DINHEIRO;
+  });
+}
+function modalContarDinheiro() {
+  const atual = saldoDinheiro();
+  abrirModal(`<h2>🧮 Contar o dinheiro</h2>
+    <p class="muted" style="margin-top:-6px">Conte o dinheiro guardado em casa e informe o total. O app cria um ajuste com a diferença (fica fora de receitas e despesas).
+      Se faltar dinheiro por causa de gastos que você não anotou, lance os gastos antes.</p>
+    <form class="form" data-f="modal">
+      <label class="full">Quanto tem agora (R$)<input name="valor" type="number" step="0.01" min="0" required></label>
+      <p class="muted small full" style="margin:0">No app: ${din(atual)}</p>
+      <div class="modal-acoes full"><button type="button" class="btn" data-a="fecharModal">Cancelar</button><button class="btn pri">Salvar</button></div>
+    </form>`, d => {
+    const dif = Math.round((parseValor(d.valor) - atual) * 100) / 100;
+    if (Math.abs(dif) < 0.005) { setTimeout(() => alert('Bateu certinho! 🎉'), 0); return; }
+    const l = { id: uid(), tipo: dif > 0 ? 'receita' : 'despesa', desc: 'Ajuste do dinheiro (contagem)', valor: Math.abs(dif), data: hoje(), fixo: false, ...DINHEIRO };
+    comoTransf(l);
+    db.lancamentos.push(l);
+    ui.conta = CHAVE_DINHEIRO;
+  });
+}
+
+const nomeConta = c => c.meio === 'dinheiro' ? 'Dinheiro em casa' : c.banco ? `${c.banco} ${c.meio === 'credito' ? 'cartão' : c.meio === 'debito' ? 'conta' : ''}`.trim() + (c.titular ? ' · ' + c.titular : '') : 'Lançados à mão';
 
 function vContas() {
   const volta = `<button class="btn mini voltar" data-a="aba" data-v="financas">${IC.voltar} Finanças</button>`;
   const contas = contasDisponiveis();
+  if (!contas.some(x => x.chave === CHAVE_DINHEIRO)) contas.push({ chave: CHAVE_DINHEIRO, ...DINHEIRO, n: 0 });
   if (!contas.length) return `<div class="topo"><div>${volta}<h1 style="margin-top:10px">Conta corrente</h1></div></div>
     <div class="card vazio">${panda('preguica')}Nenhum lançamento ainda. Importe um extrato para ver a conta aqui.</div>`;
   const c = contas.find(x => x.chave === ui.conta) || contas[0];
@@ -308,9 +395,12 @@ function vContas() {
       </div>
     </div>
     <div class="acoes rolavel cc-contas" style="margin-bottom:16px">
-      ${contas.map(x => `<button class="btn ${x.chave === c.chave ? 'pri' : ''}" data-a="conta" data-v="${esc(x.chave)}">${x.meio === 'credito' ? '💳' : x.banco ? '🏦' : '✍️'} ${esc(nomeConta(x))} <span class="cc-n">${x.n}</span></button>`).join('')}
+      ${contas.map(x => `<button class="btn ${x.chave === c.chave ? 'pri' : ''}" data-a="conta" data-v="${esc(x.chave)}">${iconeConta(x)} ${esc(nomeConta(x))} <span class="cc-n">${x.n}</span></button>`).join('')}
       <button class="btn" data-a="contaTudo">${tudo ? 'Ver por mês' : 'Ver tudo'}</button>
     </div>
+    ${c.chave === CHAVE_DINHEIRO ? `<div class="acoes rolavel" style="margin-bottom:16px">
+      <button class="btn pri" data-a="dinGasto">− Gasto em dinheiro</button><button class="btn" data-a="dinSaque" data-v="saque">🏧 Saque</button>
+      <button class="btn" data-a="dinSaque" data-v="deposito">🏦 Depósito</button><button class="btn" data-a="dinContar">🧮 Contar o dinheiro</button></div>` : ''}
     <div class="hero compacto">
       <div class="hero-txt">
         <div class="rot">Saldo ${tudo ? 'atual' : `no fim de ${NOMES_MES[+mes - 1]}`} · ${esc(nomeConta(c))} ${botaoOlho()}</div>
@@ -337,4 +427,8 @@ function vContas() {
 const acoesContas = {
   conta: v => { ui.conta = v; },
   contaTudo: () => { ui.contaTudo = !ui.contaTudo; },
+  dinGasto: () => modalLanc(null, 'despesa', { ...DINHEIRO }),
+  dinSaque: v => modalSaque(v),
+  dinContar: () => modalContarDinheiro(),
+  verDinheiro: () => { acoes.aba('contas'); ui.conta = CHAVE_DINHEIRO; },
 };

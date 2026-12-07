@@ -636,6 +636,32 @@ async function revisaoEContas(navegador, url, erros) {
   await p.click('[data-a=contaTudo]');
   await p.evaluate(() => { ui.mes = '2026-03'; render(); });
   confere((await p.textContent('.hero .chips')).replace(/\s/g, ' ').includes('Saldo anterior R$ -30,00') || (await p.textContent('.hero .chips')).replace(/\s/g, ' ').includes('-R$ 30,00'), 'por mês: mostra o saldo anterior');
+
+  // 💵 Dinheiro em casa: contar, saque (o lado do banco vira transferência), gasto em dinheiro e campo Conta.
+  await p.evaluate(() => { ui.mes = mesAtual(); db.lancamentos.push({ id: 'sq1', tipo: 'despesa', desc: 'Saque', bruto: 'SAQUE BANCO 24 HORAS', categoria: 'Outros', valor: 200, data: hoje(), banco: 'Inter', meio: 'debito', titular: 'Ana' }); salvar(); render(); });
+  const heroDin = async () => (await p.textContent('.hero .saldo-val')).replace(/\s/g, ' ');
+  await p.click('[data-a=conta][data-v="Dinheiro|dinheiro|"]');
+  await p.click('[data-a=dinContar]'); await p.fill('dialog [name=valor]', '500'); await p.click('dialog >> text=Salvar');
+  confere((await heroDin()).includes('500,00') && await p.evaluate(() => db.lancamentos.some(l => l.meio === 'dinheiro' && l.categoria === TRANSF && l.valor === 500 && l.tipo === 'receita')),
+    'dinheiro: contar cria um ajuste (transferência) e o saldo fica no valor contado');
+  await p.click('[data-a=dinSaque][data-v=saque]'); await p.fill('dialog [name=valor]', '200');
+  await p.selectOption('dialog [name=banco]', 'Inter|debito|Ana'); await p.click('dialog >> text=Salvar');
+  await p.waitForTimeout(50);
+  confere((await heroDin()).includes('700,00') && await p.evaluate(() => db.lancamentos.find(l => l.id === 'sq1').categoria === TRANSF),
+    'dinheiro: saque entra no dinheiro e o saque do banco vira transferência (não conta duas vezes)');
+  await p.click('[data-a=dinGasto]');
+  confere(await p.inputValue('dialog [name=conta]') === 'Dinheiro|dinheiro|', 'gasto em dinheiro já vem com a conta Dinheiro escolhida');
+  await p.fill('dialog [name=desc]', 'Feira'); await p.fill('dialog [name=valor]', '30'); await p.click('dialog >> text=Salvar');
+  confere((await heroDin()).includes('670,00') && await p.evaluate(() => { const l = db.lancamentos.find(x => x.desc === 'Feira'); return l && l.meio === 'dinheiro' && l.banco === 'Dinheiro' && l.categoria !== TRANSF; }),
+    'gasto em dinheiro sai do saldo do dinheiro e conta como despesa');
+  // Campo Conta na janela: tirar a conta de um lançamento volta para "lançado à mão".
+  await p.evaluate(() => modalLanc(db.lancamentos.find(x => x.desc === 'Feira')));
+  await p.selectOption('dialog [name=conta]', ''); await p.click('dialog >> text=Salvar');
+  confere(await p.evaluate(() => { const l = db.lancamentos.find(x => x.desc === 'Feira'); return !l.banco && !l.meio; }), 'trocar a conta para "sem conta" tira o banco do lançamento');
+  // Importação: saque do banco que chega depois do saque anotado no Dinheiro já entra como transferência.
+  await p.evaluate(() => { db.lancamentos.push({ id: 'dn2', tipo: 'receita', desc: 'Saque', categoria: TRANSF, valor: 80, data: hoje(), ...DINHEIRO });
+    confirmarItem({ tipo: 'despesa', desc: 'Saque', bruto: 'SAQUE 24H', categoria: 'Outros', valor: 80, data: hoje(), origem: 'ofx:sq2' }, { banco: 'Inter', meio: 'debito', titular: 'Ana', lote: 'lt', arquivo: 'x', em: hoje() }); });
+  confere(await p.evaluate(() => db.lancamentos.find(l => l.origem === 'ofx:sq2').categoria === TRANSF), 'saque importado depois vira transferência pelo par no Dinheiro');
   await ctx.close();
 }
 

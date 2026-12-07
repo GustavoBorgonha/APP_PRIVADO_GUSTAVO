@@ -111,6 +111,12 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   `revLote`, `r.lote`) aplica categoria + subcategoria (+ descrição opcional) em todos de uma vez (pula os de tipo incompatível).
   **Conta corrente** (`vContas`, aba `contas`): cada conta = banco + meio + titular (`chaveConta`), lista
   cada movimento (inclusive transferências) com o saldo depois dele; saldo começa em zero no 1º lançamento.
+  **💵 Dinheiro em casa** (revisao.js): conta sem banco (`DINHEIRO` = banco "Dinheiro", meio `dinheiro`; `CHAVE_DINHEIRO`), sempre listada na
+  Conta corrente, com "− Gasto em dinheiro", "🏧 Saque", "🏦 Depósito" (`modalSaque`: lado do dinheiro = TRANSF; `parNoBanco` passa o saque/
+  depósito do banco para TRANSF) e "🧮 Contar o dinheiro" (`modalContarDinheiro`: ajuste TRANSF com a diferença). `confirmarItem` também
+  vira TRANSF quando o saque/depósito do banco chega depois (`parNoDinheiro`, pelo texto do próprio movimento + valor ±3 dias).
+  A janela de lançamento tem o campo **Conta** (`campoConta`/`aplicarConta`: sem conta, Dinheiro ou uma conta já usada). Bancos e cartões
+  mostra "💵 Dinheiro em casa" (`saldoDinheiro`), fora do total dos bancos.
 - `agenda.js` — **Lançamentos futuros** (aba interna `agenda`, aberta por Finanças): `db.agendados` (coleção
   `agendados`), cada um uma regra (`inicio`, `repete`: nao/mensal/semanal/anual, `ate` opcional) com `feitos`
   por data (`pago` com `lancId` ou `pulado`). Ocorrências (`ocorrencias`/`vencidos`) NÃO entram no saldo; as
