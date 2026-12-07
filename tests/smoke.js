@@ -670,6 +670,7 @@ async function revisaoEContas(navegador, url, erros) {
   await p.click('[data-a=alRecarga]'); await p.fill('dialog [name=valor]', '600'); await p.fill('dialog [name=data]', await p.evaluate(() => hoje())); await p.click('dialog >> text=Salvar');
   await p.click('[data-a=alGasto]');
   confere(await p.inputValue('dialog [name=conta]') === 'Alelo|beneficio|', 'gasto no Alelo já vem com a conta Alelo');
+  await escolher(p, 'dialog [name=categoria]', 'Alimentação');
   await p.fill('dialog [name=desc]', 'Almoço'); await p.fill('dialog [name=valor]', '40'); await p.click('dialog >> text=Salvar');
   confere((await heroDin()).includes('560,00') && await totais() === antesAl, 'Alelo: saldo próprio (recarga − gastos) e nada entra nos totais do mês');
   await p.click('[data-a=alRecarga]');
@@ -681,15 +682,16 @@ async function revisaoEContas(navegador, url, erros) {
   await p.evaluate(() => { ui.mes = mesAtual(); render(); });
   // Provisionada: a recarga dos meses que passaram do dia 15 é lançada sozinha (id fixo por mês: não duplica), marcada para conferir.
   const prov = await p.evaluate(() => {
-    const r = recargasAlelo()[0], antes = r.data; r.data = mesDesloc(mesAtual(), -3) + '-15';
+    const r = recargasAlelo()[0], antes = r.data; r.data = mesDesloc(mesAtual(), -3) + '-15'; r.categoria = 'Salário'; r.subcategoria = 'Vale';
     aleloVisto = ''; provisionarAlelo(); aleloVisto = ''; provisionarAlelo();
     const autos = db.lancamentos.filter(l => l.auto && ehAlelo(l));
     const esperado = [-2, -1, 0].map(k => mesDesloc(mesAtual(), k)).filter(m => m + '-15' <= hoje());
-    const ok = autos.length === esperado.length && autos.every(l => l.valor === 600 && l.id === 'alelo-rec-' + l.data.slice(0, 7) && !contaNoSaldo(l));
+    const ok = autos.length === esperado.length && autos.every(l => l.valor === 600 && l.id === 'alelo-rec-' + l.data.slice(0, 7) && !contaNoSaldo(l) && l.categoria === 'Salário' && l.subcategoria === 'Vale');
     const a = autos[0]; modalRecargaAlelo(a);
     return { ok, id: a.id, antes };
   });
   confere(prov.ok, 'recarga do Alelo provisionada sozinha todo dia 15 (com o último valor, sem duplicar)');
+  confere(await p.inputValue('#rec-cat') === 'Salário', 'janela da recarga mostra a categoria (dá para trocar)');
   await p.fill('dialog [name=valor]', '650'); await p.click('dialog >> text=Salvar');
   confere(await p.evaluate(id => { const l = db.lancamentos.find(x => x.id === id); return l.valor === 650 && l.conferida; }, prov.id), 'conferir a recarga provisionada corrige o valor e tira o aviso');
   await p.evaluate(() => { db.lancamentos = db.lancamentos.filter(l => !l.auto); render(); });

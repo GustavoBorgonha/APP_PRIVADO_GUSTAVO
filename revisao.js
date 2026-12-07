@@ -283,8 +283,9 @@ function provisionarAlelo() {
   for (let m = mesDesloc(ultima.data.slice(0, 7), 1), k = 0; m <= mesAtual() && k < 12; m = mesDesloc(m, 1), k++) {
     const id = 'alelo-rec-' + m;
     if (dia(m) > hoje() || tem.has(m) || db.lancamentos.some(l => l.id === id)) continue;
-    const l = { id, tipo: 'receita', desc: 'Recarga Alelo', valor: ultima.valor, data: dia(m), fixo: false, recarga: true, auto: true, ...ALELO };
-    comoTransf(l); novos.push(l);
+    const l = { id, tipo: 'receita', desc: 'Recarga Alelo', valor: ultima.valor, data: dia(m), fixo: false, recarga: true, auto: true, ...ALELO, categoria: ultima.categoria || TRANSF };
+    if (ultima.subcategoria) l.subcategoria = ultima.subcategoria;
+    novos.push(l);
   }
   if (novos.length) { db.lancamentos.push(...novos); salvar(); renderSeguro(); }
 }
@@ -386,15 +387,24 @@ function modalRecargaAlelo(lanc) {
     <form class="form" data-f="modal">
       <label>Valor (R$)<input name="valor" type="number" step="0.01" min="${lanc ? 0 : 0.01}" required value="${ultima ? ultima.valor : ''}"></label>
       <label>Data<input name="data" type="date" required value="${lanc ? lanc.data : hoje() >= dia15 ? dia15 : hoje()}"></label>
-      ${ultima && !lanc ? `<p class="muted small full" style="margin:0">Última recarga: ${din(ultima.valor)} em ${fmtData(ultima.data)}. Se o valor mudou, é só trocar.</p>` : ''}
+      <label>Categoria<span id="rec-cat-caixa">${seletorCat('name="categoria" id="rec-cat"', 'tipo:receita', ultima ? ultima.categoria : TRANSF)}</span></label>
+      <label>Subcategoria<span id="rec-sub-caixa">${campoSub('name="subcategoria"', ultima ? ultima.categoria : TRANSF, ultima ? ultima.subcategoria : '', 'rec-sub-dl')}</span></label>
+      <p class="muted small full" style="margin:0">${ultima && !lanc ? `Última recarga: ${din(ultima.valor)} em ${fmtData(ultima.data)}. Se o valor mudou, é só trocar. ` : ''}A categoria e a subcategoria escolhidas aqui passam para as próximas recargas automáticas.</p>
       <div class="modal-acoes full"><button type="button" class="btn" data-a="fecharModal">Cancelar</button><button class="btn pri">Salvar</button></div>
     </form>`, d => {
     const valor = Math.abs(parseValor(d.valor));
     if (!valor && !lanc) { alert('Informe o valor.'); return false; }
-    if (lanc) Object.assign(lanc, { valor, data: d.data, conferida: true, desc: valor ? 'Recarga Alelo' : 'Recarga Alelo (não caiu)' });
-    else { const l = { id: uid(), tipo: 'receita', desc: 'Recarga Alelo', valor, data: d.data, fixo: false, recarga: true, ...ALELO }; comoTransf(l); db.lancamentos.push(l); }
+    const categoria = String(d.categoria || '').trim() || TRANSF, sub = String(d.subcategoria || '').trim();
+    if (!subValida(categoria, sub)) { avisoSub(categoria); return false; }
+    const l = lanc || { id: uid(), tipo: 'receita', fixo: false, recarga: true, ...ALELO };
+    Object.assign(l, { valor, data: d.data, categoria, desc: lanc && !valor ? 'Recarga Alelo (não caiu)' : 'Recarga Alelo' });
+    if (lanc) l.conferida = true;
+    if (sub) l.subcategoria = sub; else delete l.subcategoria;
+    if (!lanc) db.lancamentos.push(l);
     ui.conta = CHAVE_ALELO;
   });
+  // Trocar a categoria troca a lista de subcategorias.
+  $('#modal-body form').addEventListener('change', e => { if (e.target.id === 'rec-cat') $('#rec-sub-caixa').innerHTML = campoSub('name="subcategoria"', e.target.value, '', 'rec-sub-dl'); });
 }
 // Lembrete no Telegram todo dia 15 (tarefa do Calendário, só lembrete); abre a janela para conferir antes de salvar.
 function lembreteAleloTarefa() {
@@ -509,7 +519,9 @@ const acoesContas = {
   dinGasto: () => modalLanc(null, 'despesa', { ...DINHEIRO }),
   dinSaque: v => modalSaque(v),
   dinContar: () => modalContarDinheiro(),
-  alGasto: () => modalLanc(null, 'despesa', { ...ALELO }),
+  // Gasto no Alelo já vem com a categoria/subcategoria do último gasto feito nele (dá para trocar).
+  alGasto: () => { const u = db.lancamentos.filter(l => ehAlelo(l) && l.tipo === 'despesa' && !l.recarga && l.categoria !== TRANSF).sort((a, b) => a.data.localeCompare(b.data)).pop();
+    modalLanc(null, 'despesa', { ...ALELO, ...(u ? { categoria: u.categoria, ...(u.subcategoria ? { subcategoria: u.subcategoria } : {}) } : {}) }); },
   alRecarga: () => modalRecargaAlelo(),
   alConferir: () => modalContarDinheiro(true),
   alLembrete: () => lembreteAleloTarefa(),

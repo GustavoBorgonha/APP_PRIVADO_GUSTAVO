@@ -125,7 +125,8 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   **Provisionada:** `provisionarAlelo` (via `agendarAlelo` em Início/Finanças/Conta corrente, 1x por dia, só com os dados já carregados) lança
   sozinha a recarga de cada mês cujo dia 15 já passou, com o último valor (`auto: true`, id fixo `alelo-rec-AAAA-MM` para dois aparelhos não
   duplicarem, até 12 meses para trás); fica "Conferir a recarga do Alelo" no Início até abrir `modalRecargaAlelo(l)` (corrige valor, `conferida`;
-  0 = não caiu — apagar faz o app lançar de novo).
+  0 = não caiu — apagar faz o app lançar de novo). Categoria/subcategoria da recarga: escolhidas na janela (padrão TRANSF sem sub) e copiadas
+  da última recarga para as automáticas; "− Gasto no Alelo" vem com a categoria/sub do último gasto feito no Alelo.
 - `agenda.js` — **Lançamentos futuros** (aba interna `agenda`, aberta por Finanças): `db.agendados` (coleção
   `agendados`), cada um uma regra (`inicio`, `repete`: nao/mensal/semanal/anual, `ate` opcional) com `feitos`
   por data (`pago` com `lancId` ou `pulado`). Ocorrências (`ocorrencias`/`vencidos`) NÃO entram no saldo; as
