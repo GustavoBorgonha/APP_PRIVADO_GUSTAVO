@@ -31,6 +31,7 @@ try {
 } catch (e) { /* sem armazenamento */ }
 
 function guardarCidades() {
+  if (App.saindo) return;   // saindo da conta (nesta ou em outra aba): nada da sessão volta para o aparelho
   try {
     localStorage.setItem(CHAVE_CID, JSON.stringify({ lista: Cid.lista, em: Cid.em }));
     if (qtdPendCid()) {

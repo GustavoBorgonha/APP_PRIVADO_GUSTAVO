@@ -284,7 +284,7 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   uma vírgula também, para quem abre com vírgula como separador). **Limpeza do aparelho** (`limparAparelho` em nuvem.js): em
   TODA saída — "Sair", login revogado (onAuthStateChanged(null) sem "Sair"), regras recusando (permission-denied) ou outra conta
   entrando — apaga todo `apg-*` (menos `apg-panda`/`apg-oculto`) e o cache do Firebase (`terminate` + `clearIndexedDbPersistence`)
-  e recarrega; a mensagem de recusa passa pelo `sessionStorage` (`apg-msg-login`). `apg-verificado` = e-mail que o servidor já
+  e recarrega (as outras abas abertas fazem o mesmo ao perceber a saída; enquanto `App.saindo`, chat, banco e cidades não gravam no aparelho); a mensagem de recusa passa pelo `sessionStorage` (`apg-msg-login`). `apg-verificado` = e-mail que o servidor já
   aceitou neste aparelho: o cache (snapshot `fromCache`) só é usado para ela; para outra conta, espera o servidor
   (`includeMetadataChanges` até verificar). "Sair" avisa se há dados só no aparelho (fila de cidades, coleções sem regra).
   Fila de cidades tem dono (`apg-cidades-pend` = `{ dono, itens }`; de outra conta, pergunta antes de enviar).

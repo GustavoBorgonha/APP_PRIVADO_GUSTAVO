@@ -1538,6 +1538,9 @@ async function arrumarDados(navegador, url, erros) {
     const limpoNaTela = !document.querySelector('#injSaldo, #injTipo') && !!document.querySelector('.mov-ic.despesa');
     ui.triagem = salvo.t; ui.naTriagem = salvo.n; ui.aba = salvo.a; render(); return limpoNaTela; }),
     'triagem envenenada vinda da nuvem (tipo e data do saldo com HTML) abre sem criar nada na tela');
+  confere(await p.evaluate(() => { const antes = localStorage.getItem('apg-cidades'), s0 = App.saindo; localStorage.removeItem('apg-cidades'); App.saindo = true;
+    guardarCidades(); const gravou = localStorage.getItem('apg-cidades') !== null; App.saindo = s0; if (antes !== null) localStorage.setItem('apg-cidades', antes); return !gravou; }),
+    'saindo da conta (inclusive em outra aba): a lista de cidades não volta para o aparelho');
   confere(await p.evaluate(() => Extrato.preparar([{ memo: 'Pix enviado: Ana Teste Lima', nome: '', tipo: 'despesa', valor: 77, data: '2026-11-20', origem: 'z1' }],
     { lancamentos: db.lancamentos, nomesCasa: nomesDaCasa() })[0].categoria === 'Transferência entre contas'), 'na importação, Pix para o casal já vem como transferência');
   await p.click('[data-a=arrPix]');
