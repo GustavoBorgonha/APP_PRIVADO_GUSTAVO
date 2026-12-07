@@ -421,7 +421,7 @@ async function chamarPonte(corpo, ms = 30000) {
 async function enviarAvisos(pac, assin) {
   try {
     const j = await chamarPonte({ acao: 'tarefas', ...pac, site: location.origin + location.pathname });
-    ultimoEnvio = assin; try { localStorage.setItem('apg-avisos-env', assin); } catch (e) { /* sem armazenamento */ }
+    ultimoEnvio = assin; if (!App.saindo) try { localStorage.setItem('apg-avisos-env', assin); } catch (e) { /* sem armazenamento */ }
     estadoAvisos.erro = false;
     estadoAvisos.msg = j.falhas && j.falhas.length ? 'Alguns avisos não saíram: ' + j.falhas.join('; ') : '';
   } catch (e) {

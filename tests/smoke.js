@@ -769,10 +769,14 @@ async function modoNuvem(navegador, url, erros) {
   confere(await p.evaluate(() => localStorage.getItem('apg-verificado') === 'ok@gmail.com'), 'conta aceita pelo servidor fica marcada como dona do cache');
   // Login revogado (sem tocar em "Sair"): limpa igual.
   await p.evaluate(() => localStorage.setItem('apg-chat', '[{"de":"eu","txt":"segredo"}]'));
-  await Promise.all([p.waitForEvent('load'), p.evaluate(() => window.__revogar())]);
+  // É o mesmo caminho de uma OUTRA ABA quando se toca em "Sair" nesta: respostas do chat/banco/cidades que chegam logo depois não gravam.
+  await Promise.all([p.waitForEvent('load'), p.evaluate(() => { window.__revogar();
+    gravarChat(); gravarCacheBancos({ em: 1, contas: [] }); gravarAuto({ dia: 'x' }); Cid.lista = [{ m: 'Cidade Teste' }]; guardarCidades(); })]);
   await p.waitForSelector('text=Entrar com Google');
   confere(await p.evaluate(() => !localStorage.getItem('apg-chat') && !localStorage.getItem('apg-verificado')),
     'login revogado pelo Firebase também apaga os dados deste aparelho');
+  confere(await p.evaluate(() => ['apg-chat', 'apg-pluggy-cache', 'apg-pluggy-auto', 'apg-cidades'].every(k => localStorage.getItem(k) === null)),
+    'saída vinda de outra aba: resposta atrasada do chat, do banco ou das cidades não grava nada de volta');
   await ctx.close();
 }
 
