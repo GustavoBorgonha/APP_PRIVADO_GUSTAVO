@@ -265,10 +265,30 @@ const recargasAlelo = () => db.lancamentos.filter(l => ehAlelo(l) && l.tipo === 
 // Do dia 15 em diante, enquanto a recarga do mês não foi registrada (só para quem já usa a conta Alelo).
 function lembreteAlelo() {
   if (!temAlelo() || +hoje().slice(8) < DIA_ALELO) return null;
-  const rs = recargasAlelo();
-  if (rs.some(l => l.data.slice(0, 7) === mesAtual())) return null;
+  const rs = recargasAlelo(), doMes = rs.filter(l => l.data.slice(0, 7) === mesAtual());
+  const auto = doMes.find(l => l.auto && !l.conferida);
+  if (auto) return { valor: auto.valor, auto };
+  if (doMes.length) return null;
   return { valor: rs.length ? rs[rs.length - 1].valor : 0 };
 }
+/* Provisiona a recarga: todo dia 15 (e os meses que ficaram para trás, até 12) o app lança sozinho a recarga com o último valor,
+   marcada "auto" até você conferir. O id é fixo por mês (alelo-rec-AAAA-MM): dois aparelhos abertos não duplicam. */
+let aleloVisto = '';
+function provisionarAlelo() {
+  if (aleloVisto === hoje() || !['nuvem', 'local'].includes(App.modo) || App.saindo) return;
+  aleloVisto = hoje();
+  const rs = recargasAlelo(), ultima = rs[rs.length - 1];
+  if (!ultima) return;
+  const tem = new Set(rs.map(l => l.data.slice(0, 7))), dia = m => `${m}-${String(DIA_ALELO).padStart(2, '0')}`, novos = [];
+  for (let m = mesDesloc(ultima.data.slice(0, 7), 1), k = 0; m <= mesAtual() && k < 12; m = mesDesloc(m, 1), k++) {
+    const id = 'alelo-rec-' + m;
+    if (dia(m) > hoje() || tem.has(m) || db.lancamentos.some(l => l.id === id)) continue;
+    const l = { id, tipo: 'receita', desc: 'Recarga Alelo', valor: ultima.valor, data: dia(m), fixo: false, recarga: true, auto: true, ...ALELO };
+    comoTransf(l); novos.push(l);
+  }
+  if (novos.length) { db.lancamentos.push(...novos); salvar(); renderSeguro(); }
+}
+const agendarAlelo = () => { if (aleloVisto !== hoje()) setTimeout(provisionarAlelo, 0); };
 const iconeConta = c => c.meio === 'beneficio' ? '💳' : c.meio === 'dinheiro' ? '💵' : c.meio === 'credito' ? '💳' : c.banco ? '🏦' : '✍️';
 // Saque (saída do banco) ou depósito (entrada no banco) pelo texto do próprio movimento do banco.
 function saqueOuDeposito(x) {
@@ -354,25 +374,25 @@ function proximaRecargaAlelo() {
   const dia = `${ui.mes}-${String(DIA_ALELO).padStart(2, '0')}`, ja = hoje() >= dia;
   return `<p class="tri-aviso" style="margin:0 0 16px">📅 Recarga prevista: <b>${fmtData(dia)}</b> · ${din(ultima.valor)}. ${ja
     ? 'Já passou do dia: confira no Meu Alelo e registre. <button class="link" data-a="alRecarga">Registrar agora</button>'
-    : 'Ela entra no saldo quando você registrar (o Início lembra no dia).'}</p>`;
+    : 'O app lança sozinho no dia, com esse valor; se mudar, é só conferir quando o Início avisar.'}</p>`;
 }
 // Recarga mensal do Alelo: valor fixo, mas pode mudar com os anos — vem preenchido com o da última recarga.
-function modalRecargaAlelo() {
-  const rs = recargasAlelo(), ultima = rs[rs.length - 1];
+function modalRecargaAlelo(lanc) {
+  lanc = lanc || lembreteAlelo()?.auto;
+  const rs = recargasAlelo().filter(l => l !== lanc), ultima = lanc || rs[rs.length - 1];
   const dia15 = `${mesAtual()}-${String(DIA_ALELO).padStart(2, '0')}`;
   abrirModal(`<h2>💳 Recarga do Alelo</h2>
-    <p class="muted" style="margin-top:-6px">Confira no app Meu Alelo quanto caiu e registre aqui. Fica só no saldo do Alelo, fora dos totais do mês.</p>
+    <p class="muted" style="margin-top:-6px">${lanc ? 'O app já lançou esta recarga com o último valor. Confira no Meu Alelo quanto caiu e corrija se mudou (se não caiu, deixe 0).' : 'Confira no app Meu Alelo quanto caiu e registre aqui.'} Fica só no saldo do Alelo, fora dos totais do mês.</p>
     <form class="form" data-f="modal">
-      <label>Valor (R$)<input name="valor" type="number" step="0.01" min="0.01" required value="${ultima ? ultima.valor : ''}"></label>
-      <label>Data<input name="data" type="date" required value="${hoje() >= dia15 ? dia15 : hoje()}"></label>
-      ${ultima ? `<p class="muted small full" style="margin:0">Última recarga: ${din(ultima.valor)} em ${fmtData(ultima.data)}. Se o valor mudou, é só trocar.</p>` : ''}
+      <label>Valor (R$)<input name="valor" type="number" step="0.01" min="${lanc ? 0 : 0.01}" required value="${ultima ? ultima.valor : ''}"></label>
+      <label>Data<input name="data" type="date" required value="${lanc ? lanc.data : hoje() >= dia15 ? dia15 : hoje()}"></label>
+      ${ultima && !lanc ? `<p class="muted small full" style="margin:0">Última recarga: ${din(ultima.valor)} em ${fmtData(ultima.data)}. Se o valor mudou, é só trocar.</p>` : ''}
       <div class="modal-acoes full"><button type="button" class="btn" data-a="fecharModal">Cancelar</button><button class="btn pri">Salvar</button></div>
     </form>`, d => {
     const valor = Math.abs(parseValor(d.valor));
-    if (!valor) { alert('Informe o valor.'); return false; }
-    const l = { id: uid(), tipo: 'receita', desc: 'Recarga Alelo', valor, data: d.data, fixo: false, recarga: true, ...ALELO };
-    comoTransf(l);
-    db.lancamentos.push(l);
+    if (!valor && !lanc) { alert('Informe o valor.'); return false; }
+    if (lanc) Object.assign(lanc, { valor, data: d.data, conferida: true, desc: valor ? 'Recarga Alelo' : 'Recarga Alelo (não caiu)' });
+    else { const l = { id: uid(), tipo: 'receita', desc: 'Recarga Alelo', valor, data: d.data, fixo: false, recarga: true, ...ALELO }; comoTransf(l); db.lancamentos.push(l); }
     ui.conta = CHAVE_ALELO;
   });
 }
@@ -388,6 +408,7 @@ function lembreteAleloTarefa() {
 const nomeConta = c => c.meio === 'beneficio' ? 'Alelo' : c.meio === 'dinheiro' ? 'Dinheiro em casa' : c.banco ? `${c.banco} ${c.meio === 'credito' ? 'cartão' : c.meio === 'debito' ? 'conta' : ''}`.trim() + (c.titular ? ' · ' + c.titular : '') : 'Lançados à mão';
 
 function vContas() {
+  agendarAlelo();
   const volta = `<button class="btn mini voltar" data-a="aba" data-v="financas">${IC.voltar} Finanças</button>`;
   const contas = contasDisponiveis();
   if (!contas.some(x => x.chave === CHAVE_DINHEIRO)) contas.push({ chave: CHAVE_DINHEIRO, ...DINHEIRO, n: 0 });

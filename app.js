@@ -437,7 +437,7 @@ function avisoTriagem() {
 
 // Início: só o essencial — saldo do mês, o que precisa de atenção e o chat.
 function vInicio() {
-  agendarImportacao();
+  agendarImportacao(); agendarAlelo();
   const l = lancMes(mesAtual()).filter(contaNoSaldo);
   const rec = soma(l.filter(x => x.tipo === 'receita'), x => x.valor);
   const des = soma(l.filter(x => x.tipo === 'despesa'), x => x.valor);
@@ -494,7 +494,7 @@ function cartaoCompromissos() {
   ocorrencias(somaDias(hoje(), 7)).filter(o => o.estado === 'pendente' && o.data >= hoje()).forEach(o =>
     itens.push(linha(o.a.tipo === 'receita' ? '💰' : '🗓️', `${esc(o.a.desc)} · ${din(o.a.valor)}`, rotuloVencimento(o.data), 'aba', 'agenda')));
   const al = lembreteAlelo();
-  if (al) itens.push(linha('💳', `Recarga do Alelo · ${al.valor ? din(al.valor) : 'informar valor'}`, 'Dia 15 · toque para conferir e registrar', 'alRecarga', undefined, 'alerta'));
+  if (al) itens.push(linha('💳', `${al.auto ? 'Conferir a recarga do Alelo' : 'Recarga do Alelo'} · ${al.valor ? din(al.valor) : 'informar valor'}`, al.auto ? 'Lançada sozinha no dia 15 com o último valor · toque para confirmar' : 'Dia 15 · toque para conferir e registrar', 'alRecarga', undefined, 'alerta'));
   const semSub = lancsSemSub().length;
   if (semSub) itens.push(linha('🗂️', `${semSub} lançamento${semSub === 1 ? '' : 's'} sem subcategoria`, 'Toque para escolher (Arrumar dados)', 'aba', 'arrumar'));
   db.planos.forEach(p => { const r = metaDoMes(p); if (r && r.falta > 0.009) itens.push(linha('🎯', `Guardar ${din(r.falta)} para ${esc(p.nome)}`, `meta deste mês: ${din(r.alvo)} · já guardou ${din(r.esteMes)}`, 'abrirPlano', p.id)); });
@@ -546,7 +546,7 @@ function casaBusca(x, termo) {
   });
 }
 function vFinancas() {
-  agendarImportacao();
+  agendarImportacao(); agendarAlelo();
   const l = lancMes(ui.mes).sort((a, b) => b.data.localeCompare(a.data));
   const valem = l.filter(contaNoSaldo), tr = l.filter(ehTransf);
   const rec = soma(valem.filter(x => x.tipo === 'receita'), x => x.valor);

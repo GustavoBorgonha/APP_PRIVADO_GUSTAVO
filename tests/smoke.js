@@ -679,6 +679,20 @@ async function revisaoEContas(navegador, url, erros) {
   await p.evaluate(() => { ui.mes = mesDesloc(mesAtual(), 1); render(); });
   confere((await p.textContent('main')).includes('Recarga prevista') && (await heroDin()).includes('560,00'), 'mês seguinte mostra a recarga prevista (sem somar no saldo)');
   await p.evaluate(() => { ui.mes = mesAtual(); render(); });
+  // Provisionada: a recarga dos meses que passaram do dia 15 é lançada sozinha (id fixo por mês: não duplica), marcada para conferir.
+  const prov = await p.evaluate(() => {
+    const r = recargasAlelo()[0], antes = r.data; r.data = mesDesloc(mesAtual(), -3) + '-15';
+    aleloVisto = ''; provisionarAlelo(); aleloVisto = ''; provisionarAlelo();
+    const autos = db.lancamentos.filter(l => l.auto && ehAlelo(l));
+    const esperado = [-2, -1, 0].map(k => mesDesloc(mesAtual(), k)).filter(m => m + '-15' <= hoje());
+    const ok = autos.length === esperado.length && autos.every(l => l.valor === 600 && l.id === 'alelo-rec-' + l.data.slice(0, 7) && !contaNoSaldo(l));
+    const a = autos[0]; modalRecargaAlelo(a);
+    return { ok, id: a.id, antes };
+  });
+  confere(prov.ok, 'recarga do Alelo provisionada sozinha todo dia 15 (com o último valor, sem duplicar)');
+  await p.fill('dialog [name=valor]', '650'); await p.click('dialog >> text=Salvar');
+  confere(await p.evaluate(id => { const l = db.lancamentos.find(x => x.id === id); return l.valor === 650 && l.conferida; }, prov.id), 'conferir a recarga provisionada corrige o valor e tira o aviso');
+  await p.evaluate(() => { db.lancamentos = db.lancamentos.filter(l => !l.auto); render(); });
   await p.click('[data-a=alLembrete]');
   confere(await p.isChecked('dialog [name=repete][value=mensal]') && (await p.inputValue('dialog [name=data]')).endsWith('-15'), 'lembrete do Alelo: tarefa todo mês no dia 15');
   await p.click('dialog >> text=Salvar');
