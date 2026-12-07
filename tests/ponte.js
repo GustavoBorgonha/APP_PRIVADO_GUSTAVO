@@ -1,7 +1,7 @@
 // Teste da ponte do Google (apps-script/Codigo.gs) sem internet: serviços do Google e do Telegram simulados.
 // Uso: node tests/ponte.js
 const vm = require('vm'), fs = require('fs'), crypto = require('crypto');
-let src = fs.readFileSync(process.argv[2] || require('path').join(__dirname, '..', 'apps-script', 'Codigo.gs'), 'utf8').replace("'COLE_AQUI_O_TOKEN_DO_BOTFATHER'", "'123:abc'");
+let src = fs.readFileSync(process.argv[2] || require('path').join(__dirname, '..', 'apps-script', 'Codigo.gs'), 'utf8').replace("'COLE_AQUI_O_TOKEN_DO_BOTFATHER'", "'123:abc'").replace("'COLE_AQUI_A_CHAVE_DO_GEMINI'", "'chave-teste'");
 const props = {}, cache = {}, fetches = [], enviados = []; let updates = [], getUpdatesN = 0;
 const ctx = {
   PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; }, setProperties: o => Object.assign(props, o), getProperties: () => ({ ...props }), getKeys: () => Object.keys(props) }) },
@@ -119,4 +119,17 @@ ok(rp.ok && rp.transacoes.length === 25 && rp.depois === 'c25' && !props.pluggyV
 fimEm = 27; rp = ctx.pluggyTransacoes({ conta: 'acc', marcar: true, depois: rp.depois });
 ok(pedidosPl[25].includes('&after=c25') && !rp.depois && rp.transacoes.length === 2 && props.pluggyVisto && JSON.parse(props.pluggyVisto).acc, 'Pluggy: com o cursor busca o resto e marca como visto só no fim');
 ok(ctx.pluggyTransacoes({ conta: 'acc', depois: 'x&accountId=outra' }).ok && pedidosPl[pedidosPl.length - 1].indexOf('outra') < 0, 'Pluggy: cursor estranho é ignorado');
+// Gemini sobrecarregado (503): tenta os outros modelos, dá mais uma volta e só então avisa em português.
+const gem = []; let respGem = () => 503;
+ctx.Utilities.sleep = () => {};
+ctx.UrlFetchApp.fetch = (u) => { const m = u.split('/models/')[1].split(':')[0]; gem.push(m); const c = respGem(m, gem.length);
+  return { getResponseCode: () => c, getContentText: () => c === 200 ? JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"ok":1}' }] } }] }) : '{"error":{"message":"This model is currently experiencing high demand."}}' }; };
+let ri = ctx.perguntarIA({ texto: 'oi' });
+ok(!ri.ok && /sobrecarregados/.test(ri.erro) && gem.length === 8, 'Gemini 503: tenta 4 modelos, 2 voltas, e explica que é sobrecarga do Google');
+gem.length = 0; respGem = (m) => m === 'gemini-2.5-flash' ? 200 : m === 'gemini-flash-lite-latest' ? 404 : 503;
+ri = ctx.perguntarIA({ texto: 'oi' });
+ok(ri.ok && ri.modelo === 'gemini-2.5-flash' && gem.length === 3, 'Gemini 503: um modelo de reserva responde');
+gem.length = 0; respGem = () => 429;
+ri = ctx.perguntarIA({ texto: 'oi' });
+ok(!ri.ok && /limite grátis/.test(ri.erro) && gem.length === 4, 'Gemini 429: não dá a segunda volta (limite não passa em 2 s)');
 if (!process.exitCode) console.log('\nPonte: tudo certo ✅');

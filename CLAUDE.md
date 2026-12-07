@@ -189,7 +189,7 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   em Markdown (`textoCotacao`, opção de pedido para IA no começo), planilha .csv com ; e BOM (`csvCotacoes`) e .json no
   formato do "Colar cotação" (`jsonCotacoes`).
 - `ia.js` — **✨ Preencher com IA** (Google Gemini pela ponte do Apps Script, `acao: 'ia'`; chave em `GEMINI_KEY` no
-  `Codigo.gs`, modelos `GEMINI_MODELOS` com "latest" e troca para o próximo se der limite). `modalIA(alvo)`: texto, 🎤 (Web
+  `Codigo.gs`, modelos `GEMINI_MODELOS` com "latest" + reservas fixas `gemini-2.5-flash(-lite)`; troca para o próximo se der limite ou 5xx, 404 = pula, e com só 5xx dá mais uma volta após 2 s — `erroIA` explica 429/5xx em português). `modalIA(alvo)`: texto, 🎤 (Web
   Speech, quando existe) e foto/PDF (`prepararArquivo`: foto reduzida a 1600 px JPEG; PDF até 7 MB). `instrucaoIA` monta o
   pedido (hoje, categorias, pessoas e quem escreve, componentes/campos da cotação) e a IA devolve JSON; `montarFilaIA`
   valida (categoria do histórico `memoriaHistorico` primeiro, depois a da IA, senão "Outros"; pessoas pelo primeiro nome)

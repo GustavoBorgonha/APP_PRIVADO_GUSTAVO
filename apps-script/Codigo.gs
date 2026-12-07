@@ -623,26 +623,39 @@ function perguntarIA(p) {
     contents: [{ role: 'user', parts: partes }],
     generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
   };
-  let ultimo = '';
-  for (let i = 0; i < GEMINI_MODELOS.length; i++) {
-    const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODELOS[i] + ':generateContent', {
-      method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': GEMINI_KEY },
-      payload: JSON.stringify(corpo), muteHttpExceptions: true,
-    });
-    const cod = r.getResponseCode();
-    let j = {}; try { j = JSON.parse(r.getContentText()); } catch (e) { /* resposta sem JSON */ }
-    if (cod === 200) {
-      const cand = (j.candidates || [])[0] || {};
-      const texto = ((cand.content || {}).parts || []).filter(function (x) { return !x.thought; }).map(function (x) { return x.text || ''; }).join('');
-      if (!texto) return { ok: false, erro: 'A IA não respondeu (' + (cand.finishReason || (j.promptFeedback || {}).blockReason || 'resposta vazia') + '). Tente de novo.' };
-      return { ok: true, resposta: texto, modelo: GEMINI_MODELOS[i] };
+  // Ordem: os da configuração e, de reserva, versões fixas do Flash (um modelo que não existir mais só responde 404 e passa ao próximo).
+  // 503 ("high demand") e 500 são sobrecarga passageira do Google: tenta o próximo modelo e, se todos estiverem assim, mais uma volta após 2 s.
+  const modelos = GEMINI_MODELOS.concat(['gemini-2.5-flash', 'gemini-2.5-flash-lite'].filter(function (m) { return GEMINI_MODELOS.indexOf(m) < 0; }));
+  let ultimo = '', so5xx = true;
+  for (let volta = 0; volta < 2; volta++) {
+    if (volta) { if (!so5xx) break; Utilities.sleep(2000); }
+    so5xx = true;
+    for (let i = 0; i < modelos.length; i++) {
+      const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + modelos[i] + ':generateContent', {
+        method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': GEMINI_KEY },
+        payload: JSON.stringify(corpo), muteHttpExceptions: true,
+      });
+      const cod = r.getResponseCode();
+      let j = {}; try { j = JSON.parse(r.getContentText()); } catch (e) { /* resposta sem JSON */ }
+      if (cod === 200) {
+        const cand = (j.candidates || [])[0] || {};
+        const texto = ((cand.content || {}).parts || []).filter(function (x) { return !x.thought; }).map(function (x) { return x.text || ''; }).join('');
+        if (!texto) return { ok: false, erro: 'A IA não respondeu (' + (cand.finishReason || (j.promptFeedback || {}).blockReason || 'resposta vazia') + '). Tente de novo.' };
+        return { ok: true, resposta: texto, modelo: modelos[i] };
+      }
+      if (cod === 404) continue;   // modelo que não existe (mais): não conta como erro
+      ultimo = cod + ' ' + String((j.error || {}).message || '').slice(0, 200);
+      if (cod < 500) so5xx = false;
+      if (cod === 400 || cod === 401 || cod === 403) return erroIA(ultimo);   // chave ou pedido errado: outro modelo não resolve
     }
-    ultimo = cod + ' ' + String((j.error || {}).message || '').slice(0, 200);
-    if (cod === 400 || cod === 401 || cod === 403) break;   // chave ou pedido errado: outro modelo não resolve
   }
+  return erroIA(ultimo);
+}
+function erroIA(ultimo) {
   if (/^429/.test(ultimo)) return { ok: false, erro: 'A IA chegou no limite grátis por agora. Espere um minuto (ou até amanhã, se for o limite do dia) e tente de novo.' };
+  if (/^5\d\d/.test(ultimo)) return { ok: false, erro: 'Os servidores do Gemini estão sobrecarregados agora (não é problema do app nem da sua chave). Tente de novo em alguns minutos.' };
   if (/^(400|401|403)/.test(ultimo) && /api key|API_KEY|permission/i.test(ultimo)) return { ok: false, erro: 'O Google recusou a chave do Gemini. Confira GEMINI_KEY no Apps Script. (' + ultimo + ')' };
-  return { ok: false, erro: 'O Gemini recusou o pedido: ' + ultimo };
+  return { ok: false, erro: 'O Gemini recusou o pedido: ' + (ultimo || 'nenhum modelo disponível') };
 }
 
 // Para testar no editor: escolha "testarIA" e clique em Executar; o resultado aparece no registro.
