@@ -1530,6 +1530,14 @@ async function arrumarDados(navegador, url, erros) {
     'triagem salva na nuvem: data do saldo e data do extrato só aceitam data (nada de HTML na tela)');
   confere(await p.evaluate(() => { const t = limparTriagem({ itens: [{ id: 'i1', tipo: 'despesa', valor: 1, data: '2026-11-01', avisos: 'texto' }] }); return Array.isArray(t.itens[0].avisos); }),
     'triagem salva na nuvem: avisos que não são lista viram lista vazia');
+  confere(await p.evaluate(() => {
+    const salvo = { t: ui.triagem, n: ui.naTriagem, a: ui.aba };
+    ui.triagem = limparTriagem({ arquivo: 'x.ofx', banco: 'Inter', meio: 'debito', lote: 'l1', meta: { saldoFinal: 10, saldoData: '<iframe id=injSaldo srcdoc=x></iframe>' },
+      itens: [{ id: 't0', tipo: 'despesa"><iframe id=injTipo></iframe><span class="', data: '2026-12-01', valor: 12.5, desc: 'X', categoria: 'Outros', bruto: 'X', estado: 'pendente', avisos: [] }] });
+    ui.aba = 'extratos'; ui.naTriagem = true; render();
+    const limpoNaTela = !document.querySelector('#injSaldo, #injTipo') && !!document.querySelector('.mov-ic.despesa');
+    ui.triagem = salvo.t; ui.naTriagem = salvo.n; ui.aba = salvo.a; render(); return limpoNaTela; }),
+    'triagem envenenada vinda da nuvem (tipo e data do saldo com HTML) abre sem criar nada na tela');
   confere(await p.evaluate(() => Extrato.preparar([{ memo: 'Pix enviado: Ana Teste Lima', nome: '', tipo: 'despesa', valor: 77, data: '2026-11-20', origem: 'z1' }],
     { lancamentos: db.lancamentos, nomesCasa: nomesDaCasa() })[0].categoria === 'Transferência entre contas'), 'na importação, Pix para o casal já vem como transferência');
   await p.click('[data-a=arrPix]');
