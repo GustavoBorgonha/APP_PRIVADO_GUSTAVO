@@ -109,7 +109,7 @@ falou ou fotografou para o Gemini, pela mesma ponte do Apps Script. A IA só pre
 confere e salva. A chave fica só no Apps Script (o site não vê).
 
 1. **Criar a chave (grátis):** entre em https://aistudio.google.com/apikey com a sua conta Google →
-   **Create API key** (Criar chave de API). Copie a chave (começa com `AIza…`). É senha: não mande para ninguém.
+   **Create API key** (Criar chave de API). Copie a chave (começa com `AIza…` ou, nas chaves novas, com `AQ.`). É senha: não mande para ninguém.
    Não ative cobrança (billing) nesse projeto: assim ele fica só no limite grátis e, se passar, a IA só recusa.
    **Use um projeto separado do Firebase:** na hora de criar, escolha **Create API key in new project** (ou um projeto
    que não seja o `projetogustavoapp-88b20`). Motivo: a chave do Firebase que está no site é pública; se a IA estiver
