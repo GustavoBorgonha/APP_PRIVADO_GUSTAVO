@@ -1139,6 +1139,25 @@ async function preencherComIA(navegador, url, erros) {
   await p.click('.chat-prop:has-text("Lista de compras") [data-a=chatSalvar]');
   await p.waitForFunction(() => db.compras.some(x => x.nome === 'Leite' && x.naLista && x.qtd === '2') && db.compras.some(x => x.nome === 'Pão' && x.naLista));
   confere(true, 'pelo chat dá para pôr itens na lista de compras');
+  // Celular: o Início vira só a conversa (panda + saudação + caixa embaixo) e os compromissos ficam em "Destaques".
+  const msgsAntes = await p.evaluate(() => { const m = Chat.msgs; Chat.msgs = []; return m; });
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.evaluate(() => { ui.aba = 'inicio'; render(); });
+  await p.waitForSelector('.tk .tk-ola');
+  confere(await p.locator('.ini-hero').count() === 0 && await p.locator('.comp-card').count() === 0 && await p.isVisible('.tk-form input[name=texto]'), 'celular: o Início mostra só a conversa');
+  if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + '/tk-1.png' });
+  await p.click('[data-a=tkDestaques]');
+  await p.waitForSelector('.tk-cartao');
+  confere((await p.textContent('.tk-cartao')).includes('Saldo de'), 'Destaques: primeiro cartão é o saldo do mês, depois os compromissos');
+  if (process.env.FOTOS) { await p.waitForTimeout(500); await p.screenshot({ path: process.env.FOTOS + '/tk-2.png' }); }
+  await p.click('.tk-cartao [data-tk-sai]');
+  await p.waitForSelector('h1:has-text("Finanças")');
+  confere(await p.evaluate(() => !ui.tkDest), 'botão do cartão leva à tela e fecha os destaques');
+  await p.evaluate(m => { Chat.msgs = m; ui.aba = 'inicio'; render(); }, msgsAntes);
+  if (process.env.FOTOS) { await p.emulateMedia({ colorScheme: 'dark' }); await p.waitForTimeout(800); await p.screenshot({ path: process.env.FOTOS + '/tk-3.png' }); await p.emulateMedia({ colorScheme: 'light' }); }
+  await p.setViewportSize({ width: 1280, height: 720 });
+  await p.evaluate(() => render());
+  confere(await p.locator('.ini-hero').count() === 1, 'computador continua com o Início completo');
   // Print de extrato: um lançamento por linha, conta Alelo, recarga e aviso do que já está no app; "Salvar todos".
   confere(pedidos.filter(x => x.acao === 'ia').pop().instrucao.includes('um item para CADA linha'), 'a IA é instruída a ler cada linha do extrato');
   await p.fill('#chat-form input[name=texto]', 'extrato do vale');

@@ -438,6 +438,7 @@ function avisoTriagem() {
 // Início: só o essencial — saldo do mês, o que precisa de atenção e o chat.
 function vInicio() {
   agendarImportacao(); agendarAlelo();
+  if (celular() && iaPronta()) return vInicioChat();   // no celular: só a conversa (estilo assistente), destaques no botão do topo
   const l = lancMes(mesAtual()).filter(contaNoSaldo);
   const rec = soma(l.filter(x => x.tipo === 'receita'), x => x.valor);
   const des = soma(l.filter(x => x.tipo === 'despesa'), x => x.valor);
@@ -467,10 +468,10 @@ function vInicio() {
 }
 
 // O que precisa de atenção: triagem, contas vencidas e próximas, fatura, transações novas no banco, tarefas.
-function cartaoCompromissos() {
+// Os compromissos como dados (título e sub já em HTML escapado): a lista do Início e os "Destaques" do celular usam.
+function compromissos() {
   const itens = [];
-  const linha = (ic, titulo, sub, acao, v, cls = '') => `<button class="comp ${cls}" data-a="${acao}" ${v !== undefined ? `data-v="${esc(v)}"` : ''}>
-    <span class="comp-ic">${ic}</span><span class="comp-txt"><strong>${titulo}</strong><small>${sub}</small></span>${IC.seta}</button>`;
+  const linha = (ic, titulo, sub, acao, v, cls = '') => ({ ic, titulo, sub, acao, v, cls });
   const t = ui.triagem;
   if (t && t.itens.some(i => i.estado === 'pendente')) {
     const pend = t.itens.filter(i => i.estado === 'pendente').length;
@@ -501,7 +502,12 @@ function cartaoCompromissos() {
   const naLista = (db.compras || []).filter(p => p.naLista).length, sugCompras = sugestoesCompras().length;
   if (naLista || sugCompras) itens.push(linha('🛒', naLista ? `Lista de compras · ${naLista} ${naLista === 1 ? 'item' : 'itens'}` : 'Lista de compras',
     sugCompras ? `${sugCompras} sugest${sugCompras === 1 ? 'ão' : 'ões'} pelo histórico` : 'Toque para ver', 'aba', 'compras'));
-  const mostrar = itens.slice(0, 6);
+  return itens;
+}
+const htmlComp = c => `<button class="comp ${c.cls}" data-a="${c.acao}" ${c.v !== undefined ? `data-v="${esc(c.v)}"` : ''}>
+    <span class="comp-ic">${c.ic}</span><span class="comp-txt"><strong>${c.titulo}</strong><small>${c.sub}</small></span>${IC.seta}</button>`;
+function cartaoCompromissos() {
+  const itens = compromissos().map(htmlComp), mostrar = itens.slice(0, 6);
   return `<section class="card comp-card">
     <div class="topo secao"><h2>Próximos compromissos</h2>${itens.length > 6 ? `<span class="muted small">+${itens.length - 6}</span>` : ''}</div>
     ${mostrar.length ? mostrar.join('') : `<div class="vazio comp-vazio">${panda('preguica')}Tudo em dia por aqui. 🎉</div>`}

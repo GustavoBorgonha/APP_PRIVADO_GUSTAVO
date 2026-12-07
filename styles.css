@@ -1466,3 +1466,48 @@ label > select[data-subsel], label > span > select { height: 44px; }
 @media (max-width: 600px) { .gasto-plano .gp-nums .val { font-size: 16px; } }
 .chat-dup { color: var(--red); font-weight: 600; }
 .chat-todos { margin-top: 8px; align-self: flex-start; }
+
+/* ---------- Início no celular: só a conversa (estilo assistente) ---------- */
+.tk { position: relative; display: flex; flex-direction: column; height: calc(100dvh - 20px - 104px - env(safe-area-inset-bottom)); min-height: 420px; }
+.tk-topo { display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
+.tk-redondo { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line-forte); background: var(--card); color: var(--text); font-size: 18px; cursor: pointer; }
+.tk-dest { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line-forte);
+  background: var(--card); color: var(--text); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.tk-dest.tem { box-shadow: 0 0 0 1px rgba(196, 147, 234, .35), 0 0 18px rgba(225, 148, 200, .35); }
+.tk-dest b { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--aurora); color: #1d2221; font-size: 11px; display: inline-grid; place-items: center; }
+.tk-anel { width: 14px; height: 14px; border-radius: 50%; border: 2px dotted var(--muted); }
+.tk-meio { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 2px; scroll-behavior: smooth; }
+.tk-ola { margin: auto 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px; }
+.tk-ola .mascote { width: 132px; margin-bottom: 6px; }
+.tk-ola h2 { font-size: 22px; margin: 0; }
+.tk-ola p { margin: 0 0 12px; color: var(--muted); font-size: 15px; line-height: 1.45; max-width: 320px; }
+.tk-ola p small { font-size: 13px; }
+.tk-ola mark { background: none; color: var(--text); background-image: linear-gradient(transparent 62%, rgba(225, 148, 200, .55) 62%); padding: 0 2px; }
+.tk-ola .chat-sugs { justify-content: center; }
+.tk-form { display: flex; flex-direction: column; gap: 6px; padding: 12px 12px 10px; border-radius: 26px; background: var(--card); border: 1px solid var(--line-forte); box-shadow: var(--shadow); }
+.tk-form input[name=texto] { border: 0; background: none; padding: 4px 4px 8px; font: inherit; font-size: 15px; color: var(--text); outline: none; box-shadow: none; }
+.tk-form-baixo { display: flex; align-items: center; gap: 6px; }
+.tk-espaco { flex: 1; }
+.tk-ic { width: 38px; height: 38px; border-radius: 50%; border: 0; background: var(--soft); color: var(--text); font-size: 18px; cursor: pointer; }
+.tk-enviar { display: grid; place-items: center; }
+.tk-enviar svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.tk .chat-msg { max-width: 92%; }
+/* Destaques: cartões grandes, um por vez, deslizando. */
+.tk-ov { position: fixed; inset: 0; z-index: 30; background: color-mix(in srgb, var(--bg) 94%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  display: flex; flex-direction: column; padding: 16px 0 calc(24px + env(safe-area-inset-bottom)); animation: tkEntra .25s ease; }
+.tk-ov-topo { display: flex; align-items: center; justify-content: space-between; padding: 0 16px 8px; }
+.tk-cartoes { flex: 1; display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 56px 24px 8px; scrollbar-width: none; }
+.tk-cartoes::-webkit-scrollbar { display: none; }
+.tk-cartao { position: relative; flex: 0 0 calc(100% - 24px); scroll-snap-align: center; display: flex; flex-direction: column; gap: 8px;
+  background: var(--card); border: 1px solid var(--line-forte); border-radius: 28px; padding: 22px 20px 18px; max-height: 560px; }
+.tk-cartao-panda { position: absolute; top: -52px; left: 50%; transform: translateX(-50%); width: 84px; }
+.tk-cartao-panda .panda, .tk-cartao-panda svg { width: 84px; height: auto; display: block; }
+.tk-rot { color: var(--muted); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; margin-top: 18px; }
+.tk-cartao.alerta .tk-rot { color: var(--red); }
+.tk-cartao h3 { margin: 0; font-size: 21px; line-height: 1.2; }
+.tk-cartao p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.4; }
+.tk-ilus { flex: 1; min-height: 140px; margin: 8px 0; border-radius: 20px; background: var(--aurora-suave), var(--soft); display: grid; place-items: center; }
+.tk-ilus span { font-size: 64px; filter: drop-shadow(0 8px 16px rgba(0, 0, 0, .15)); }
+.tk-cartao .btn { align-self: flex-start; }
+@keyframes tkEntra { from { opacity: 0; transform: translateY(12px); } }
+@media (prefers-reduced-motion: reduce) { .tk-ov { animation: none; } }

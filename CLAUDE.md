@@ -66,6 +66,10 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   data sem ano → `dataSemFuturo`); `montarFilaIA` põe a conta (ALELO/DINHEIRO) e marca `_dup` o que já está no app (mesmo tipo/valor ±1 dia);
   "Salvar todos (N)" (`chatSalvarTodos`) grava os não duplicados; os sem subcategoria ficam para "Editar". Conversa só no aparelho (`apg-chat`, 40 últimas); manda as 6 últimas como contexto.
   Envio pelo próprio listener (`#chat-form`, sem `data-f`); `desenharChat()` redesenha só a conversa.
+  **Celular (≤ 760 px, com IA pronta): o Início é só a conversa** (`vInicioChat`, `celular()`; troca ao redimensionar): panda + saudação
+  (`saudacao`) + o 1º compromisso destacado quando a conversa está vazia (`tkVazio`), caixa "Pergunte qualquer coisa ao panda" embaixo
+  (＋ anexo, 🎤, enviar). "✨ Destaques" (`destaques`/`htmlDestaques`, `ui.tkDest`) abre cartões deslizantes: saldo do mês + `compromissos()`
+  (os mesmos dados de `cartaoCompromissos`, agora em lista de objetos + `htmlComp`); o botão do cartão (`data-tk-sai`) fecha e vai à tela.
 - `extrato.js` — lê extratos do banco (OFX e CSV com Crédito/Débito) e sugere descrição/categoria
   (`Extrato.preparar`). Nunca grava direto: os itens vão para `ui.triagem` e a tela `vTriagem` (em
   `app.js`) exige "Confirmar" em cada um. O lançamento confirmado guarda `origem` (ex.: `ofx:FITID`)

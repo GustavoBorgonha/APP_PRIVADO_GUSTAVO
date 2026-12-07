@@ -14,6 +14,7 @@ function gravarChat() {
 const SUGESTOES_CHAT = ['Quanto gastei este mês?', 'Gastei 45 no mercado hoje', 'Onde estou gastando mais?', 'Dentista sexta às 14h'];
 
 function cartaoChat() {
+  Chat.tk = false;
   if (!iaPronta()) return '';
   const fala = window.SpeechRecognition || window.webkitSpeechRecognition;
   return `<section class="card chat" aria-label="Conversa com o panda">
@@ -30,7 +31,66 @@ function cartaoChat() {
   </section>`;
 }
 
+/* ---------- Início no celular: só a conversa ----------
+   Tela cheia: panda no meio com a saudação e o destaque do dia; caixa de mensagem embaixo; "✨ Destaques" no topo abre os
+   compromissos em cartões (um por vez, deslizando) e o saldo do mês. */
+const celular = () => window.matchMedia('(max-width: 760px)').matches;
+try { window.matchMedia('(max-width: 760px)').addEventListener('change', () => { if (ui.aba === 'inicio') renderSeguro(); }); } catch (e) { /* navegador antigo */ }
+const saudacao = () => { const h = new Date().getHours(); return h < 5 ? 'Boa noite' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; };
+function destaques() {
+  const l = lancMes(mesAtual()).filter(contaNoSaldo);
+  const rec = soma(l.filter(x => x.tipo === 'receita'), x => x.valor), des = soma(l.filter(x => x.tipo === 'despesa'), x => x.valor);
+  return [{ ic: '💰', rotulo: 'Saldo de ' + NOMES_MES[+mesAtual().slice(5) - 1], titulo: din(rec - des), sub: `Receitas ${din(rec)} · Despesas ${din(des)}${db.lancamentos.length ? ' · fim do mês ' + din(previsaoMes().previsto) : ''}`,
+    acao: 'aba', v: 'financas', botao: 'Ver extrato', saldo: true }]
+    .concat(compromissos().map(c => ({ ...c, rotulo: c.cls === 'alerta' ? 'Precisa de você' : 'Próximo', botao: 'Ver' })));
+}
+function vInicioChat() {
+  Chat.tk = true;
+  const nome = esc(App.usuario?.nome?.split(' ')[0] || 'Gustavo'), ds = destaques(), comps = ds.length - 1;
+  const fala = window.SpeechRecognition || window.webkitSpeechRecognition;
+  return `<section class="tk" aria-label="Conversa com o panda">
+    <div class="tk-topo">
+      ${Chat.msgs.length ? '<button class="tk-redondo" data-a="chatLimpar" aria-label="Nova conversa" title="Nova conversa">＋</button>' : '<span></span>'}
+      <button class="tk-dest ${comps ? 'tem' : ''}" data-a="tkDestaques"><i class="tk-anel"></i>Destaques${comps ? `<b>${comps}</b>` : ''}</button>
+    </div>
+    <div class="tk-meio" id="chat-msgs">${htmlMsgs()}</div>
+    <form class="tk-form" id="chat-form" autocomplete="off">
+      <input name="texto" placeholder="${Chat.nomeArquivo ? '📎 ' + esc(Chat.nomeArquivo) : 'Pergunte qualquer coisa ao panda'}" enterkeyhint="send" aria-label="Mensagem">
+      <div class="tk-form-baixo">
+        <button type="button" class="tk-ic" data-chat="arquivo" title="Foto ou PDF" aria-label="Anexar foto ou PDF">＋</button>
+        <input type="file" accept="image/*,application/pdf" hidden>
+        <span class="tk-espaco"></span>
+        ${fala ? '<button type="button" class="tk-ic" data-chat="falar" title="Falar" aria-label="Falar">🎤</button>' : ''}
+        <button class="chat-enviar tk-enviar" aria-label="Enviar" ${Chat.pensando ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+      </div>
+    </form>
+    ${ui.tkDest ? htmlDestaques(ds) : ''}
+  </section>`;
+}
+function htmlDestaques(ds) {
+  return `<div class="tk-ov" role="dialog" aria-label="Destaques">
+    <div class="tk-ov-topo"><span class="muted small">${ds.length} destaque${ds.length > 1 ? 's' : ''} · deslize para o lado</span><button class="tk-redondo" data-a="tkFechar" aria-label="Fechar">✕</button></div>
+    <div class="tk-cartoes">${ds.map((d, i) => `<article class="tk-cartao ${d.cls || ''}">
+      <span class="tk-cartao-panda">${panda('fofo')}</span>
+      <small class="tk-rot">${esc(d.rotulo)} · ${i + 1} de ${ds.length}</small>
+      <h3>${d.titulo}</h3><p>${d.sub}</p>
+      <div class="tk-ilus"><span>${d.ic}</span></div>
+      <button class="btn mini" data-a="${d.acao}" ${d.v !== undefined ? `data-v="${esc(d.v)}"` : ''} data-tk-sai>${esc(d.botao)}</button>
+    </article>`).join('')}</div>
+  </div>`;
+}
+// Saudação no lugar da conversa vazia.
+function tkVazio() {
+  const nome = esc(App.usuario?.nome?.split(' ')[0] || 'Gustavo'), c = compromissos()[0];
+  return `<div class="tk-ola">${Panda.html('tk-panda')}
+    <h2>${saudacao()}, ${nome},</h2>
+    <p>${c ? `<mark>${c.titulo}</mark><br><small>${c.sub}</small>` : '<mark>por onde</mark> começamos?'}</p>
+    <div class="chat-sugs">${SUGESTOES_CHAT.map(s => `<button type="button" class="chip-btn" data-a="chatSugestao" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+  </div>`;
+}
+
 function htmlMsgs() {
+  if (!Chat.msgs.length && Chat.tk) return tkVazio();
   if (!Chat.msgs.length) return `<div class="chat-msg ia"><span>🐼 Oi! Me conta o que gastou ou recebeu, marca um compromisso ou pergunta sobre o seu dinheiro.</span></div>
     <div class="chat-sugs">${SUGESTOES_CHAT.map(s => `<button type="button" class="chip-btn" data-a="chatSugestao" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
   return Chat.msgs.map((m, k) => `<div class="chat-msg ${m.de === 'eu' ? 'eu' : 'ia'} ${m.erro ? 'erro' : ''}">
@@ -199,6 +259,8 @@ const acoesChat = {
   },
   chatDescartar: v => { const p = propostaDe(v); if (p) { p.estado = 'descartada'; gravarChat(); } },
   chatLimpar: () => { if (confirm('Apagar a conversa deste aparelho?')) { Chat.msgs = []; gravarChat(); } },
+  tkDestaques: () => { ui.tkDest = true; },
+  tkFechar: () => { ui.tkDest = false; },
 };
 
 // Envio pelo formulário (fora do handler geral de formulários: este não tem data-f).
@@ -209,6 +271,8 @@ document.addEventListener('submit', e => {
   inp.value = '';
   enviarChat(v);
 });
+// Botão de um cartão dos Destaques: fecha os destaques antes de ir para a tela.
+document.addEventListener('click', e => { if (e.target.closest('[data-tk-sai]')) ui.tkDest = false; }, true);
 document.addEventListener('click', e => {
   const b = e.target.closest('#chat-form [data-chat]'); if (!b) return;
   const f = $('#chat-form');
