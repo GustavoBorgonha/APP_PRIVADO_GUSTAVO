@@ -29,6 +29,7 @@ function bancoDaConta(c, contas = []) {
   const acha = x => { const t = semAcentoApp(`${x.nome} ${x.apelido}`); return Extrato.BANCOS.find(b => t.includes(semAcentoApp(b))) || ''; };
   return acha(c) || contas.filter(x => x.itemId === c.itemId && x !== c).map(acha).find(Boolean) || '';
 }
+const FOLGA_CARTAO = 60;
 function sugestaoConta(c, contas) {
   const lembrado = (lerMemPluggy().contas || {})[c.id] || {};
   const primeiro = (c.dono || '').split(' ')[0];
@@ -36,7 +37,10 @@ function sugestaoConta(c, contas) {
     banco: lembrado.banco || bancoDaConta(c, contas),
     titular: lembrado.titular || (primeiro ? primeiro.charAt(0).toUpperCase() + primeiro.slice(1).toLowerCase() : '') || App.usuario?.nome?.split(' ')[0] || '',
     // Continua de onde parou (com 5 dias de folga para o que entrou atrasado); a 1ª vez, os últimos 30 dias.
-    de: lembrado.ate ? somaDias(lembrado.ate, -5) : somaDias(hoje(), -30),
+    // Cartão: as compras chegam ao Open Finance com atraso (às vezes só quando a fatura fecha), mas com a data da compra —
+    // por isso olha sempre os últimos 60 dias (a mesma origem nunca entra duas vezes).
+    de: c.tipo === 'CREDIT' ? [somaDias(hoje(), -FOLGA_CARTAO), lembrado.ate ? somaDias(lembrado.ate, -5) : somaDias(hoje(), -30)].sort()[0]
+      : lembrado.ate ? somaDias(lembrado.ate, -5) : somaDias(hoje(), -30),
     ate: lembrado.ate || '',
   };
 }

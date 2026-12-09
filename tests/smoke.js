@@ -1437,6 +1437,10 @@ async function bancosECartoes(navegador, url, erros) {
   confere(await p.evaluate(() => !db.lancamentos.find(l => l.id === 'm-din').origem), 'compra no cartão com o mesmo valor de um gasto em dinheiro entra separada (não é ligada a ele)');
   confere(sap.desc.includes('(2/5)') && sap.parcela === 2 && sap.parcelas === 5, 'parcela do cartão vem na descrição e guardada');
   confere(pedidos.filter(x => x.tipo === 'transacoes').every(x => x.marcar === true), 'avisa a ponte que buscou até hoje (o aviso diário recomeça dali)');
+  confere(await p.evaluate(ps => { const cart = ps.filter(x => x.tipo === 'transacoes' && x.conta === 'acc2').pop(), conta = ps.filter(x => x.tipo === 'transacoes' && x.conta === 'acc1').pop();
+    return cart.de <= somaDias(hoje(), -60) && conta.de === somaDias(hoje(), -30); }, pedidos), 'cartão: busca sempre os últimos 60 dias (as compras chegam atrasadas no Open Finance)');
+  await p.evaluate(() => { const m = lerMemPluggy(); m.contas.acc2.ate = hoje(); gravarMemPluggy(m); });
+  confere(await p.evaluate(() => sugestaoConta({ id: 'acc2', tipo: 'CREDIT' }, []).de === somaDias(hoje(), -60) && sugestaoConta({ id: 'acc1', tipo: 'BANK' }, []).de >= somaDias(hoje(), -30)), 'cartão continua olhando 60 dias mesmo depois de importar até hoje');
   await p.waitForSelector('.comp >> text=13 lançamentos do banco hoje');
   confere(await p.isVisible('.comp >> text=Fatura GOLD'), 'Início mostra o que entrou do banco e a fatura que vence logo');
   await p.click('.nav >> text=Finanças');

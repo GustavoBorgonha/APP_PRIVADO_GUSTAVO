@@ -216,7 +216,7 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   faixa de transações novas → "Importar agora"; fica em Finanças, coluna da direita).
   **Importação automática, sem triagem** (`importarDoBanco`/`agendarImportacao`, chamada por `vInicio`/`vFinancas`): 1x por dia por aparelho
   (`apg-pluggy-auto` = { dia, n, ligados, pulados, em, erro, desligado }) e no botão "🔄 Atualizar do banco" (`botaoPluggy`). Para cada conta,
-  `transacoesDaConta` (desde `ate` − 5 dias, ou 30 dias) → `Extrato.preparar` → categoria/descrição por `memoriaHistorico` + `ML.sugerir` →
+  `transacoesDaConta` (desde `ate` − 5 dias, ou 30 dias; **cartão sempre os últimos 60 dias** — `FOLGA_CARTAO`: as compras do cartão Inter chegam ao Open Finance com atraso e com a data da compra, e com 5 dias ficavam de fora) → `Extrato.preparar` → categoria/descrição por `memoriaHistorico` + `ML.sugerir` →
   `confirmarItem(i, t)` direto (um lote "Banco (automático) · data"; "Cancelar importação" em Extratos desfaz). Sem duplicar: mesma `origem`
   fica de fora; lançamento à mão (sem origem) com mesmo valor/tipo ±1 dia só recebe a origem do banco (`ligados`); vindo de arquivo
   (OFX/CSV) com mesmo valor/tipo ±1 dia é pulado. Pagamento de fatura (`ehPagamentoFatura`: aviso de fatura do `preparar` ou texto)
