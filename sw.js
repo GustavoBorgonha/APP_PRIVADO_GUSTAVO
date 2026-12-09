@@ -1,5 +1,5 @@
 // Service worker: guarda os arquivos do app para funcionar offline.
-const CACHE = 'meu-controle-v104';
+const CACHE = 'meu-controle-v105';
 const ARQUIVOS = ['./', 'index.html', 'styles.css', 'panda.js', 'extrato.js', 'planilha-config.js', 'cidades.js', 'revisao.js', 'agenda.js', 'calendario.js', 'ml.js', 'cotacoes.js', 'ia.js', 'pluggy.js', 'chat.js', 'compras.js', 'previsao.js', 'arrumar.js', 'grupos.js', 'roteiro.js', 'app.js', 'nuvem.js', 'firebase-config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/panda.svg', 'fonts/outfit.woff2'];
 
 self.addEventListener('install', e => {

@@ -427,7 +427,9 @@ function blocoPendentes() {
   // Importação feita antes desta versão: sabe quantas são, mas não guardou a lista.
   if (!lista.length) return r.pendentes > 0 && !Array.isArray(r.listaPend) ? `<div class="pl-novas-faixa"><span>⏳ <b>${r.pendentes} pendente${r.pendentes > 1 ? 's' : ''}</b> no banco</span><button class="btn mini" data-a="pluggyImportar">Ver lista</button></div>` : '';
   const quando = r.em ? fmtQuando(new Date(r.em).toISOString()) : '';
-  return `<details class="pl-invest pl-pend"><summary><span>⏳ Pendentes no banco<small>${lista.length} transaç${lista.length === 1 ? 'ão' : 'ões'} · ainda não entram no saldo</small></span><b>${din(soma(lista, x => (x.tipo === 'receita' ? 1 : -1) * (Number(x.valor) || 0)))}</b></summary>
+  // Total do topo = só as saídas (gastos que ainda vão entrar); entradas (ex.: pagamento da fatura no cartão) aparecem à parte, sem misturar.
+  const val = x => Number(x.valor) || 0, sai = soma(lista.filter(x => x.tipo !== 'receita'), val), ent = soma(lista.filter(x => x.tipo === 'receita'), val);
+  return `<details class="pl-invest pl-pend"><summary><span>⏳ Pendentes no banco<small>${lista.length} transaç${lista.length === 1 ? 'ão' : 'ões'} · ainda não entram no saldo${ent ? ` · entradas +${din(ent)}` : ''}</small></span><b class="mov-val">${sai ? '−' + din(sai) : '+' + din(ent)}</b></summary>
     ${lista.map(x => `<div class="pl-linha pl-sub"><span>${esc(x.desc)}<small>${fmtData(x.data)}${typeof x.hora === 'string' && /^\d\d:\d\d$/.test(x.hora) ? ' ' + esc(x.hora) : ''} · ${esc(x.conta || '')}</small></span><b class="mov-val ${x.tipo === 'receita' ? 'pos' : ''}">${x.tipo === 'receita' ? '+' : '−'}${din(Number(x.valor) || 0)}</b></div>`).join('')}
     <p class="muted small" style="margin:6px 0 0">Da última importação${quando ? ' (' + quando + ')' : ''}. Quando o banco efetivar, entram sozinhas nos lançamentos.</p></details>`;
 }
