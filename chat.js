@@ -51,7 +51,7 @@ function vInicioChat() {
   const fala = window.SpeechRecognition || window.webkitSpeechRecognition;
   return `<section class="tk" aria-label="Conversa com o panda">
     <div class="tk-topo">
-      ${botaoLimpar('tk-limpar')}
+      <span class="tk-esq">${botaoLimpar('tk-limpar')}<button type="button" class="tk-redondo" data-a="novoGasto" aria-label="Novo lançamento" title="Lançar gasto ou receita">＋</button></span>
       <button class="tk-dest ${comps ? 'tem' : ''}" data-a="tkDestaques"><i class="tk-anel"></i>Destaques${comps ? `<b>${comps}</b>` : ''}</button>
     </div>
     <div class="tk-meio" id="chat-msgs">${htmlMsgs()}</div>
@@ -97,6 +97,7 @@ function htmlMsgs() {
     <div class="chat-sugs">${SUGESTOES_CHAT.map(s => `<button type="button" class="chip-btn" data-a="chatSugestao" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
   return Chat.msgs.map((m, k) => `<div class="chat-msg ${m.de === 'eu' ? 'eu' : 'ia'} ${m.erro ? 'erro' : ''}">
       <span>${m.de === 'eu' ? '' : '🐼 '}${esc(m.texto).replace(/\n/g, '<br>')}${m.anexo ? `<small>📎 ${esc(m.anexo)}</small>` : ''}</span>
+      ${m.erro && k === Chat.msgs.length - 1 && Chat.repetir && !Chat.pensando ? '<button class="btn mini chat-repetir" data-a="chatRepetir">🔄 Tentar de novo</button>' : ''}
       ${(m.propostas || []).map((p, j) => htmlProposta(p, k, j)).join('')}
       ${(m.propostas || []).filter(p => p.estado === 'aberta' && p.tipo === 'lancamento' && !p.dados._dup).length > 1 ? `<button class="btn mini pri chat-todos" data-a="chatSalvarTodos" data-v="${k}">Salvar todos (${(m.propostas || []).filter(p => p.estado === 'aberta' && p.tipo === 'lancamento' && !p.dados._dup).length})</button>` : ''}
     </div>`).join('') + (Chat.pensando ? '<div class="chat-msg ia"><span class="chat-pensando">🐼 <i></i><i></i><i></i></span></div>' : '');
@@ -215,12 +216,16 @@ DADOS DO APP (hoje ${hoje()}, valores em R$):
 ${resumoParaIA()}`.slice(0, 19500);
 }
 
-async function enviarChat(texto) {
+async function enviarChat(texto, repetir) {
   texto = String(texto || '').trim();
-  const arquivo = Chat.arquivo, anexo = Chat.nomeArquivo;
+  const arquivo = repetir ? repetir.arquivo : Chat.arquivo, anexo = repetir ? repetir.anexo : Chat.nomeArquivo;
   if ((!texto && !arquivo) || Chat.pensando) return;
-  const anteriores = Chat.msgs.slice(-6).map(m => `${m.de === 'eu' ? 'Usuário' : 'Assistente'}: ${m.texto}`).join('\n');
-  Chat.msgs.push({ de: 'eu', texto: texto || '(arquivo)', anexo });
+  // Tentar de novo: tira o aviso de erro e manda a mesma mensagem (com o mesmo anexo), sem repetir a sua fala.
+  if (repetir && Chat.msgs[Chat.msgs.length - 1]?.erro) Chat.msgs.pop();
+  const hist = repetir ? Chat.msgs.slice(0, -1) : Chat.msgs;
+  const anteriores = hist.slice(-6).map(m => `${m.de === 'eu' ? 'Usuário' : 'Assistente'}: ${m.texto}`).join('\n');
+  if (!repetir) Chat.msgs.push({ de: 'eu', texto: texto || '(arquivo)', anexo });
+  Chat.repetir = null;
   Chat.arquivo = null; Chat.nomeArquivo = '';
   Chat.pensando = true; gravarChat(); desenharChat();
   try {
@@ -231,6 +236,7 @@ async function enviarChat(texto) {
       propostas: fila.map(x => ({ tipo: x.tipo, dados: x.dados, estado: 'aberta' }))
         .concat(Array.isArray(r.compras) && r.compras.length ? [{ tipo: 'compras', dados: { itens: r.compras.map(String).filter(Boolean).slice(0, 30) }, estado: 'aberta' }] : []) });
   } catch (e) {
+    Chat.repetir = { texto, arquivo, anexo };   // só na memória (o anexo pode ser grande)
     Chat.msgs.push({ de: 'ia', erro: true, texto: /fetch|network|load failed|abort/i.test(e.message) ? 'Sem conexão com a ponte do Google. Tente de novo.' : e.message });
   }
   Chat.pensando = false; gravarChat(); desenharChat();
@@ -283,6 +289,7 @@ const acoesChat = {
     if (ficou) setTimeout(() => alert(`${ok} salvo${ok === 1 ? '' : 's'}. ${ficou} precisa${ficou === 1 ? '' : 'm'} de subcategoria: toque em "Editar" em cada um.`), 0);
   },
   chatDescartar: v => { const p = propostaDe(v); if (p) { p.estado = 'descartada'; gravarChat(); } },
+  chatRepetir: () => { if (Chat.repetir) enviarChat(Chat.repetir.texto, Chat.repetir); return Promise.resolve(); },
   chatLimpar: () => { if (confirm('Limpar a conversa? (apaga só deste aparelho; o que já foi salvo continua no app)')) { Chat.msgs = []; Chat.arquivo = null; Chat.nomeArquivo = ''; gravarChat(); } },
   tkDestaques: () => { ui.tkDest = true; },
   tkFechar: () => { ui.tkDest = false; },

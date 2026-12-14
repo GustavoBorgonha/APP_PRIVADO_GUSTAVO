@@ -437,7 +437,7 @@ function avisoTriagem() {
 
 // Início: só o essencial — saldo do mês, o que precisa de atenção e o chat.
 function vInicio() {
-  agendarImportacao(); agendarAlelo();
+  agendarImportacao(); agendarAlelo(); agendarBackupDrive();
   if (celular() && iaPronta()) return vInicioChat();   // no celular: só a conversa (estilo assistente), destaques no botão do topo
   const l = lancMes(mesAtual()).filter(contaNoSaldo);
   const rec = soma(l.filter(x => x.tipo === 'receita'), x => x.valor);
@@ -461,6 +461,7 @@ function vInicio() {
       </div>
       ${Panda.html('no-hero')}
     </div>
+    ${oQueMudou()}
     <div class="ini-grade ${iaPronta() ? '' : 'so-um'}">
       ${cartaoCompromissos()}
       ${cartaoChat()}
@@ -470,7 +471,7 @@ function vInicio() {
 // O que precisa de atenção: triagem, contas vencidas e próximas, fatura, transações novas no banco, tarefas.
 // Os compromissos como dados (título e sub já em HTML escapado): a lista do Início e os "Destaques" do celular usam.
 function compromissos() {
-  const itens = [];
+  const itens = compromissosQol();
   const linha = (ic, titulo, sub, acao, v, cls = '') => ({ ic, titulo, sub, acao, v, cls });
   const t = ui.triagem;
   if (t && t.itens.some(i => i.estado === 'pendente')) {
@@ -497,7 +498,7 @@ function compromissos() {
   const al = lembreteAlelo();
   if (al) itens.push(linha('💳', `${al.auto ? 'Conferir a recarga do Alelo' : 'Recarga do Alelo'} · ${al.valor ? din(al.valor) : 'informar valor'}`, al.auto ? 'Lançada sozinha no dia 15 com o último valor · toque para confirmar' : 'Dia 15 · toque para conferir e registrar', 'alRecarga', undefined, 'alerta'));
   const semSub = lancsSemSub().length;
-  if (semSub) itens.push(linha('🗂️', `${semSub} lançamento${semSub === 1 ? '' : 's'} sem subcategoria`, 'Toque para escolher (Arrumar dados)', 'aba', 'arrumar'));
+  if (semSub) itens.push(linha('🗂️', `${semSub} lançamento${semSub === 1 ? '' : 's'} sem subcategoria`, 'Toque para escolher uma por uma', 'preencherSubs'));
   db.planos.forEach(p => { const r = metaDoMes(p); if (r && r.falta > 0.009) itens.push(linha('🎯', `Guardar ${din(r.falta)} para ${esc(p.nome)}`, `meta deste mês: ${din(r.alvo)} · já guardou ${din(r.esteMes)}`, 'abrirPlano', p.id)); });
   const naLista = (db.compras || []).filter(p => p.naLista).length, sugCompras = sugestoesCompras().length;
   if (naLista || sugCompras) itens.push(linha('🛒', naLista ? `Lista de compras · ${naLista} ${naLista === 1 ? 'item' : 'itens'}` : 'Lista de compras',
@@ -516,7 +517,7 @@ function cartaoCompromissos() {
 
 // "Mais": tudo o que não está na barra de navegação, num lugar só.
 function vMais() {
-  const item = (aba, ic, titulo, sub) => `<button class="mais-item" data-a="aba" data-v="${aba}"><span class="mais-ic">${ic}</span>
+  const item = (aba, ic, titulo, sub, acao = 'aba') => `<button class="mais-item" data-a="${acao}" data-v="${aba}"><span class="mais-ic">${ic}</span>
     <span class="mais-txt"><strong>${titulo}</strong><small>${sub}</small></span>${IC.seta}</button>`;
   return `
     <h1>Mais</h1>
@@ -529,6 +530,9 @@ function vMais() {
         ${item('revisao', '🔎', 'Revisar categorias', 'Arrumar categorias de um período')}
         ${item('categorias', '🏷️', 'Categorias', 'Criar, editar e escolher ícones')}
         ${item('arrumar', '🧹', 'Arrumar dados', 'Fatura e Pix contando duas vezes, duplicados, nomes repetidos')}
+        ${item('', '💳', 'Minhas assinaturas', 'Cobranças de todo mês e quanto somam', 'assinaturas')}
+        ${item('', '📏', 'Regras de categoria', '“Texto contém X → categoria Y”, sempre', 'regras')}
+        ${item('', '🎯', 'Limites por categoria', 'Quanto gastar por mês em cada uma', 'limitesEditar')}
       </section>
       <section class="card mais-lista"><h2>Planejamento</h2>
         ${item('compras', '🛒', 'Lista de compras', 'Com sugestões pelo que vocês costumam comprar')}
@@ -605,6 +609,10 @@ function vFinancas() {
           <button data-a="aba" data-v="contas">🏦 Conta corrente</button>
           <button data-a="aba" data-v="revisao">🔎 Revisar categorias</button>
           <button data-a="aba" data-v="categorias">🏷️ Categorias</button>
+          <button data-a="assinaturas">💳 Minhas assinaturas</button>
+          <button data-a="regras">📏 Regras de categoria</button>
+          <button data-a="limitesEditar">🎯 Limites por categoria</button>
+          ${lancsSemSub().length ? `<button data-a="preencherSubs">🗂️ Preencher subcategorias (${lancsSemSub().length})</button>` : ''}
           <hr>
           ${botaoPluggy() ? '<button data-a="importarExtrato">🧾 Importar extrato (arquivo)</button>' : ''}
           <button data-a="copiarMes">📋 Copiar fixos do mês anterior</button>
@@ -627,6 +635,7 @@ function vFinancas() {
       </div>
       <div class="col-dir">
       ${cartaoPrevisao()}
+      ${cartaoLimites()}
       ${cartaoBancos()}
       ${cartaoParaOnde(valem.filter(x => x.tipo === 'despesa'))}
       ${cartaoParcelas()}
@@ -758,6 +767,8 @@ function memoriaHistorico(filtro = () => true) {
   const maisUsada = c => c ? [...c].sort((a, b) => b[1] - a[1])[0][0] : null;
   const busca = (m, chave, tipo) => textoGenerico(chave) ? null : maisUsada(m.get(tipo + '|' + chave));
   return i => {
+    // 0º: regra fixa criada pelo usuário ("texto contém X → categoria Y"), em 📏 Regras de categoria.
+    const regra = regraPara(i); if (regra) return regra;
     // 1º: o mesmo texto do banco já foi lançado antes → mesma descrição e categoria.
     const igual = !textoGenerico(i.bruto || '') && maisUsada(porBruto.get(i.tipo + '|' + semAcentoApp(i.bruto)));
     if (igual) { const [desc, categoria, subcategoria] = JSON.parse(igual); return { desc, categoria, ...(subcategoria ? { subcategoria } : {}) }; }
@@ -1079,11 +1090,14 @@ function vDados() {
       : `<p class="sub">Modo local: tudo fica salvo neste aparelho/navegador. Faça backups com frequência.</p>`}
     ${cartaoPessoas(eu())}
     ${cartaoConfigBanco()}
+    ${cartaoBackupDrive()}
     ${cartaoModelos()}
     ${vSeuPanda()}
         <div class="card"><h2>Categorias</h2>
       <p class="muted">Crie categorias e escolha um emoji ou uma imagem para cada uma.</p>
-      <button class="btn" data-a="aba" data-v="categorias">🏷️ Gerenciar categorias</button></div>
+      <div class="acoes"><button class="btn" data-a="aba" data-v="categorias">🏷️ Gerenciar categorias</button><button class="btn" data-a="regras">📏 Regras</button><button class="btn" data-a="limitesEditar">🎯 Limites</button></div></div>
+    <div class="card"><h2>⌨️ Atalhos (computador)</h2><p class="muted" style="margin:0 0 10px"><kbd>N</kbd> novo gasto · <kbd>R</kbd> receita · <kbd>/</kbd> buscar · <kbd>←</kbd><kbd>→</kbd> mês · <kbd>?</kbd> ajuda</p>
+      <button class="btn" data-a="atalhos">Ver atalhos</button></div>
         <div class="card"><h2>Backup</h2>
       <p class="muted">Use o backup para guardar uma cópia ou passar seus dados do computador para o celular (e vice-versa).</p>
       <div class="acoes"><button class="btn pri" data-a="exportarJSON">Baixar backup</button><button class="btn" data-a="importarJSON">Restaurar backup</button></div>
@@ -1423,7 +1437,7 @@ function salvarCategoria(c, nova, d) {
   db.categorias = db.categorias || [];
   const id = nova ? 'cat-' + uid() : c.id;
   const i = db.categorias.findIndex(x => x.id === id);
-  const reg = { id, ...dados };
+  const reg = { id, ...(i >= 0 ? Object.fromEntries(['limite', 'regras'].filter(k => db.categorias[i][k] !== undefined).map(k => [k, db.categorias[i][k]])) : {}), ...dados };
   if (i >= 0) db.categorias[i] = reg; else db.categorias.push(reg);
   salvar(); render();
   reagir('feliz', nova ? 'Categoria nova! 🏷️' : 'Categoria atualizada! ✨');
@@ -1811,7 +1825,7 @@ ${usados.length === 1 ? 'O lançamento que usa' : `Os ${usados.length} lançamen
   },
 };
 
-Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes, acoesIA, acoesPluggy, acoesChat, acoesCompras, acoesPrevisao, acoesArrumar, acoesGrupos, acoesRoteiro);
+Object.assign(acoes, acoesCidades, acoesRevisao, acoesContas, acoesAgenda, acoesCalendario, acoesCotacoes, acoesIA, acoesPluggy, acoesChat, acoesCompras, acoesPrevisao, acoesArrumar, acoesGrupos, acoesRoteiro, acoesQol);
 
 document.addEventListener('click', e => {
   // Fecha o menu "⋯ Mais" ao clicar fora dele.
@@ -1819,9 +1833,12 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el) return;
   const fn = acoes[el.dataset.a]; if (!fn) return;
   e.preventDefault();
+  // Foto para o "Desfazer" (apagou algum lançamento ou mudou vários de uma vez).
+  const foto = ACOES_SEM_FOTO.has(el.dataset.a) ? null : fotoDesfazer();
   const r = fn(el.dataset.v, el);
   if (r instanceof Promise) return;
   if (!modal.open) { salvar(); render(); }
+  conferirDesfazer(foto);
 });
 
 // Mouse: a rodinha rola de lado as fileiras que passam da largura (chips, atalhos, botões).
@@ -1915,7 +1932,7 @@ document.addEventListener('submit', e => {
   const f = e.target, tipo = f.dataset.f; if (!tipo) return;
   e.preventDefault();
   const d = Object.fromEntries(new FormData(f));
-  if (tipo === 'modal') { if (aoSalvarModal?.(d) !== false) fecharModal(); else return; }
+  if (tipo === 'modal') { const foto = fotoDesfazer(); if (aoSalvarModal?.(d) !== false) fecharModal(); else return; setTimeout(() => conferirDesfazer(foto), 0); }
   else if (tipo === 'revisaoInicio') { if (!iniciarRevisao(d)) return; }
   else if (tipo === 'compra') { if (!adicionarCompras(d.texto)) return; }
   else {

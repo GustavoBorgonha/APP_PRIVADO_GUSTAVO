@@ -414,6 +414,7 @@ async function chamarPonte(corpo, ms = 30000) {
   try {
     const r = await fetch(cfgCidades().url, { method: 'POST', body: JSON.stringify({ token, ...corpo }), signal: ctrl.signal });
     const j = await r.json();
+    registrarVersaoPonte(j);
     if (!j.ok) throw new Error(j.erro === 'acao-desconhecida' ? 'A ponte do Apps Script está desatualizada: cole o código novo e publique uma nova versão (CONFIGURAR.md).' : (j.motivo || j.erro || 'erro na ponte'));
     return j;
   } finally { clearTimeout(t); }

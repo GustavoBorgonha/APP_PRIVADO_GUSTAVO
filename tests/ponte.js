@@ -132,4 +132,20 @@ ok(ri.ok && ri.modelo === 'gemini-2.5-flash' && gem.length === 3, 'Gemini 503: u
 gem.length = 0; respGem = () => 429;
 ri = ctx.perguntarIA({ texto: 'oi' });
 ok(!ri.ok && /limite grátis/.test(ri.erro) && gem.length === 4, 'Gemini 429: não dá a segunda volta (limite não passa em 2 s)');
+// Chaves guardadas: colar uma vez e, na próxima atualização, o código com COLE_AQUI usa a guardada.
+ok(JSON.parse(props.chave_GEMINI_KEY) === 'chave-teste' && JSON.parse(props.chave_TELEGRAM_TOKEN) === '123:abc', 'chaves coladas ficam guardadas nas Propriedades do script');
+ok(vm.runInContext("chaveGuardada('GEMINI_KEY', 'COLE_AQUI_A_CHAVE_DO_GEMINI')", ctx) === 'chave-teste' && vm.runInContext("chaveGuardada('PLUGGY_ITENS', ['COLE_AQUI_O_ITEM_ID'])", ctx)[0] === 'COLE_AQUI_O_ITEM_ID',
+  'código novo sem chaves usa as guardadas (e o que nunca foi colado continua vazio)');
+ok(JSON.parse(vm.runInContext("resposta({ ok: true }).conteudo", Object.assign(ctx, { ContentService: { MimeType: {}, createTextOutput: t => ({ conteudo: t, setMimeType() { return this; } }) } }))).versaoPonte >= 2, 'toda resposta da ponte diz a versão dela');
+// Backup no Drive: um arquivo por semana e só os 8 mais novos.
+const arquivos = [];
+ctx.DriveApp = { getFoldersByName: () => ({ hasNext: () => true, next: () => pasta }), createFolder: () => pasta };
+const pasta = { getUrl: () => 'u', createFile: (n, d) => { arquivos.push({ n, d, lixo: false }); },
+  getFilesByName: n => { const l = arquivos.filter(a => a.n === n && !a.lixo); return { hasNext: () => l.length > 0, next: () => { const a = l.shift(); return { setTrashed: () => { a.lixo = true; } }; } }; },
+  getFiles: () => { const l = arquivos.filter(a => !a.lixo); return { hasNext: () => l.length > 0, next: () => { const a = l.shift(); return { getName: () => a.n, setTrashed: () => { a.lixo = true; } }; } }; } };
+for (let i = 1; i <= 10; i++) ctx.guardarBackup({ dados: JSON.stringify({ lancamentos: [i] }), semana: '2026-S' + String(i).padStart(2, '0') });
+ctx.guardarBackup({ dados: JSON.stringify({ lancamentos: [99] }), semana: '2026-S10' });
+const vivos = arquivos.filter(a => !a.lixo);
+ok(vivos.length === 8 && vivos.some(a => a.n.includes('S10') && a.d.includes('99')) && !vivos.some(a => a.n.includes('S01')), 'backup no Drive: 1 por semana (a mesma semana é substituída) e só os 8 mais novos');
+ok(!ctx.guardarBackup({ dados: '{"x":1}' }).ok, 'backup em formato estranho é recusado');
 if (!process.exitCode) console.log('\nPonte: tudo certo ✅');

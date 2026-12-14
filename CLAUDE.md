@@ -339,6 +339,28 @@ PWA em JavaScript puro (sem framework, sem build) para finanças pessoais e plan
   importação). OFX: só vale `<STMTTRN>` sem texto de movimento antes na mesma linha, e o saldo é o ÚLTIMO `<LEDGERBAL>` (o banco deveria escapar
   "<", mas não dá para conferir). Importação do banco: "mesma conta" também compara titular e `contaPluggy`; "Apagar e recomeçar" fica
   desligado enquanto importa, só apaga depois de falar com o banco e devolve os antigos se a importação falhar.
+- `qol.js` — **qualidade de vida** (sem IA e sem chamadas extras ao banco; carregado antes do app.js):
+  **Conferir a fatura** (`conferenciasFatura(c)`: total da fatura da Pluggy × compras do cartão no app entre o fechamento anterior e o dela,
+  `contaPluggy`, sem TRANSF, estornos descontam; `linhaConfereFatura` no cartão de Bancos e cartões e no topo da Conta corrente do cartão;
+  diferença ≥ R$ 1 vira compromisso; "Está certo assim" em `apg-fatura-ok`). **Assinaturas** (`assinaturas()`: mesma `chaveMov(desc)` em ≥ 3 dos
+  últimos 6 meses, ~1 por mês, ativa nos últimos 45 dias, sem parcelas; `modalAssinaturas`; aumento > 2% → compromisso até ver, `apg-assin-ok`).
+  **Ponte desatualizada** (`registrarVersaoPonte` em `chamarPonte`; toda resposta da ponte traz `versaoPonte`; `PONTE_ESPERADA` = `VERSAO_PONTE`
+  do Codigo.gs — suba os dois juntos; `modalPonte` com o passo a passo). **Desfazer** (`fotoDesfazer`/`conferirDesfazer` no clique `data-a` e no
+  envio de janela: apagou algum lançamento ou mudou/criou 2+ → faixa `#desfazer` por 10 s; restaura lançamentos, categorias e agendados;
+  `ACOES_SEM_FOTO` = navegação). **Subcategorias em sequência** (`preencherSubs`: janela por lançamento de `lancsSemSub`, sugestão
+  `subPeloHistorico`, "Pular" = `pularSubs`; o compromisso "sem subcategoria" abre ela). **Regras fixas** (`regras: [{texto, sub}]` no cadastro da
+  categoria de destino — `cadastroDe(nome)` cria a cópia editável da padrão; `regraPara(i)` roda antes de tudo em `memoriaHistorico`; `modalRegras`
+  com "aplicar nos que já existem", menos `catManual`). **Limites** (`limite` no cadastro; `cartaoLimites` em Finanças, `modalLimites` com a
+  média de 3 meses; ≥ 80% vira compromisso). `salvarCategoria` preserva `limite`/`regras`. **Backup semanal no Drive** (`backupDrive`: 1x por
+  semana ISO — `apg-backup-drive` —, só nuvem e ponte ≥ 2; ponte `acao: 'backup'` → pasta "Meu Controle - backups", 1 arquivo por semana, 8
+  mais novos; `cartaoBackupDrive` em Configurações). **Atalhos** (N gasto, R receita, / busca, ←/→ mês, ? ajuda; fora de campos e janelas).
+  **Arrastar no extrato** (`.movs .mov`: esquerda apaga com Desfazer, direita edita). **O que mudou** (`oQueMudou`, Início do computador:
+  `apg-visita`, lançamentos do banco desde a última visita, pendentes, aumentos, fatura, limites). **Conta corrente do cartão** (`heroCartao`:
+  compras do mês, fatura atual e conferência em vez de "saldo"; linhas sem saldo corrido). No chat: "🔄 Tentar de novo" (`Chat.repetir`, só na
+  memória) e ＋ no topo do Início do celular (`novoGasto`).
+  **Ponte v2:** chaves coladas uma vez ficam nas Propriedades do script (`chaveGuardada`: `chave_<NOME>`); código novo com COLE_AQUI usa as
+  guardadas — atualizar a ponte passa a ser colar o arquivo inteiro. `autorizarDrive()` libera o Drive (rodar 1x no editor).
+  Teste só de uma parte: `SO=qualidadeDeVida node tests/smoke.js`.
 - `sw.js`, `manifest.webmanifest`, `icons/` — instalação como app e uso offline.
   Ao mudar a lista de arquivos do app, atualize `ARQUIVOS` e a versão do `CACHE` em `sw.js`.
 - `tests/smoke.js` — teste no navegador (Playwright) dos modos local e nuvem (Firebase simulado).

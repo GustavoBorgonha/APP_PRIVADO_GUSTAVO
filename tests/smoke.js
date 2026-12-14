@@ -1088,7 +1088,9 @@ async function preencherComIA(navegador, url, erros) {
     const pedido = JSON.parse(r.request().postData()); pedidos.push(pedido);
     let corpo = { ok: true, cidades: [] };
     if (pedido.acao === 'tarefas') corpo = { ok: true, enviados: 0, falhas: [] };
-    if (pedido.acao === 'ia') {
+    if (pedido.acao === 'backup') corpo = { ok: true, arquivo: 'backup-meu-controle-' + pedido.semana + '.json', pasta: 'https://drive.google.com/x', versaoPonte: 2 };
+    if (pedido.acao === 'ia' && /Mensagem agora: falha uma vez/.test(pedido.texto) && !pedidos.some(x => x !== pedido && /falha uma vez/.test(x.texto || ''))) corpo = { ok: false, erro: 'Os servidores do Gemini estão sobrecarregados agora.' };
+    else if (pedido.acao === 'ia') {
       let resp;
       if (/notas fiscais/.test(pedido.instrucao)) resp = { loja: 'Mercado Bom', data: '2026-11-29', total: 16.4,
         itens: [{ nome: 'Leite', descricao: 'LEITE INT 1L', qtd: 2, preco: 5.2, total: 10.4 }, { nome: 'banana', descricao: 'BANANA PRATA KG', qtd: 1, preco: 6, total: 6 }] };
@@ -1146,6 +1148,9 @@ async function preencherComIA(navegador, url, erros) {
   await p.waitForSelector('.tk .tk-ola');
   confere(await p.locator('.ini-hero').count() === 0 && await p.locator('.comp-card').count() === 0 && await p.isVisible('.tk-form input[name=texto]'), 'celular: o Início mostra só a conversa');
   if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + '/tk-1.png' });
+  await p.click('.tk [data-a=novoGasto]');
+  confere(await p.isVisible('#modal-body form'), 'celular: o ＋ do topo abre um lançamento novo direto');
+  await p.click('#modal-body [data-a=fecharModal] >> nth=0');
   await p.click('[data-a=tkDestaques]');
   await p.waitForSelector('.tk-cartao');
   confere((await p.textContent('.tk-cartao')).includes('Saldo de'), 'Destaques: primeiro cartão é o saldo do mês, depois os compromissos');
@@ -1169,6 +1174,28 @@ async function preencherComIA(navegador, url, erros) {
   const lidos = await p.evaluate(n => db.lancamentos.slice(n), nAntes);
   confere(lidos.length === 3 && lidos.every(l => l.meio === 'beneficio' && l.banco === 'Alelo') && lidos.some(l => l.data === '2026-12-06') &&
     lidos.some(l => l.recarga && l.tipo === 'receita' && l.valor === 530 && l.desc === 'Recarga Alelo'), 'salvar todos: 3 lançamentos na conta Alelo, recarga marcada e data sem ano corrigida');
+  // Gemini fora do ar: "Tentar de novo" manda a mesma mensagem sem repetir a fala.
+  await p.fill('#chat-form input[name=texto]', 'falha uma vez');
+  await p.click('.chat-enviar');
+  await p.waitForSelector('.chat-repetir');
+  const nMsgs = await p.evaluate(() => Chat.msgs.length);
+  await p.click('.chat-repetir');
+  await p.waitForFunction(n => !Chat.pensando && Chat.msgs.length === n && !Chat.msgs[n - 1].erro, nMsgs);
+  confere(pedidos.filter(x => /falha uma vez/.test(x.texto || '')).length === 2 && await p.locator('.chat-repetir').count() === 0, '"Tentar de novo" reenviou a mesma mensagem e a resposta substituiu o erro');
+  // Backup semanal no Drive (pela ponte): só com a ponte nova; "Fazer backup agora" em Configurações.
+  await p.evaluate(() => { registrarVersaoPonte({ versaoPonte: 1 }); ui.aba = 'dados'; render(); });
+  confere(await p.isVisible('text=Precisa atualizar a ponte primeiro'), 'backup no Drive: avisa que a ponte precisa ser atualizada');
+  await p.evaluate(() => { registrarVersaoPonte({ versaoPonte: 2 }); render(); });
+  await p.click('[data-a=backupAgora]');
+  await p.waitForFunction(() => (lerLS('apg-backup-drive', {}).semana || '') === semanaISO());
+  const pb = pedidos.filter(x => x.acao === 'backup').pop();
+  confere(pb && JSON.parse(pb.dados).lancamentos.length > 0 && /^\d{4}-S\d{2}$/.test(pb.semana), 'backup no Drive manda o mesmo .json do "Baixar backup", com a semana');
+  await p.evaluate(() => render());
+  confere(await p.isVisible('text=abrir a pasta'), 'Configurações mostra o último backup e o link da pasta');
+  const nb = pedidos.filter(x => x.acao === 'backup').length;
+  await p.evaluate(() => backupDrive(false)); await p.waitForTimeout(200);
+  confere(pedidos.filter(x => x.acao === 'backup').length === nb, 'backup automático só 1 vez por semana');
+  await p.evaluate(() => { ui.aba = 'inicio'; render(); });
   // Colar um print no chat (Ctrl+V): vira anexo com miniatura, dá para tirar e vai junto na mensagem.
   const colar = () => p.evaluate(async () => {
     const b64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -1781,6 +1808,10 @@ async function gruposDeCategorias(navegador, url, erros) {
   await p.evaluate(() => { ui.revisao = null; db.lancamentos.push({ id: 'g7', tipo: 'despesa', desc: 'Pão de queijo', categoria: 'Alimentação', valor: 12, data: hoje() }); salvar(); ui.aba = 'inicio'; render(); });
   confere(await p.isVisible('.comp:has-text("sem subcategoria")'), 'o Início avisa dos lançamentos sem subcategoria');
   await p.click('.comp:has-text("sem subcategoria")');
+  await p.waitForSelector('#modal-body h2:has-text("Escolher subcategoria")');
+  confere(/1 de \d+/.test(await p.textContent('#modal-body h2')), 'o aviso abre as subcategorias para escolher uma por uma');
+  await p.click('#modal-body [data-a=fecharModal]');
+  await p.evaluate(() => { ui.aba = 'arrumar'; render(); });
   await p.click('[data-a=arrSemSub][data-v="Alimentação"]');
   await p.click('[data-a=revConfirmar][data-v=g7]');
   confere(await p.evaluate(() => !db.lancamentos.find(l => l.id === 'g7').subcategoria && !ui.revisao.estado.g7), 'a revisão não confirma sem subcategoria');
@@ -1891,6 +1922,115 @@ async function roteiroEGastoReal(navegador, url, erros) {
   await ctx.close();
 }
 
+async function qualidadeDeVida(navegador, url, erros) {
+  console.log('Qualidade de vida (desfazer, regras, limites, assinaturas, fatura, ponte, atalhos, arrastar)');
+  const ctx = await navegador.newContext({ hasTouch: true });
+  await ctx.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = null;' }));
+  await ctx.addInitScript(() => { window.TESTE_SEM_SUB = false; });
+  const p = await ctx.newPage();
+  p.on('pageerror', e => erros.push('qualidade: ' + e.message));
+  p.on('dialog', d => d.accept());
+  await p.goto(url);
+  await p.evaluate(() => {
+    db.categorias.push({ id: idPadrao('Alimentação'), nome: 'Alimentação', tipo: 'despesa', emoji: '🍔', subs: [{ nome: 'Mercado' }, { nome: 'Delivery' }] },
+      { id: idPadrao('Moradia'), nome: 'Moradia', tipo: 'despesa', emoji: '🏠', subs: [{ nome: 'Internet' }, { nome: 'Aluguel' }] },
+      { id: idPadrao('Assinaturas'), nome: 'Assinaturas', tipo: 'despesa', emoji: '📺', subs: [{ nome: 'Streaming' }] });
+    const m = k => mesDesloc(mesAtual(), -k) + '-06';
+    [3, 2, 1].forEach(k => db.lancamentos.push({ id: 'nf' + k, tipo: 'despesa', desc: 'Netflix', categoria: 'Assinaturas', subcategoria: 'Streaming', valor: 44.9, data: m(k) }));
+    db.lancamentos.push({ id: 'nf0', tipo: 'despesa', desc: 'Netflix', categoria: 'Assinaturas', subcategoria: 'Streaming', valor: 51.9, data: hoje() },
+      { id: 'q1', tipo: 'despesa', desc: 'Pão', categoria: 'Alimentação', valor: 10, data: hoje() },
+      { id: 'q2', tipo: 'despesa', desc: 'Pizza', categoria: 'Alimentação', valor: 80, data: hoje() },
+      { id: 'q3', tipo: 'despesa', desc: 'Unifique', bruto: 'PAGTO UNIFIQUE TELECOM', categoria: 'Outros', valor: 107.8, data: hoje() });
+    versaoCats++; salvar(); render();
+  });
+  // Assinaturas: acha a Netflix e avisa do aumento.
+  confere(await p.isVisible('.comp:has-text("Netflix aumentou")'), 'assinatura que subiu de preço aparece no Início (44,90 → 51,90)');
+  await p.click('.comp:has-text("Netflix aumentou")');
+  await p.waitForSelector('#modal-body h2:has-text("Minhas assinaturas")');
+  confere((await p.textContent('#modal-body')).includes('subiu de'), 'a lista de assinaturas mostra o valor e o aumento');
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => render());
+  confere(!(await p.isVisible('.comp:has-text("Netflix aumentou")')), 'depois de ver, o aviso do aumento some');
+  // Subcategorias em sequência: escolhe, salva e vai para o próximo; "Pular" termina.
+  await p.click('.comp:has-text("sem subcategoria")');
+  await p.waitForSelector('#modal-body h2:has-text("1 de")');
+  const primeiro = await p.evaluate(() => (lancsSemSub().sort((a, b) => b.data.localeCompare(a.data))[0] || {}).id);
+  await p.evaluate(() => { const s = $('#modal-body select[name=subcategoria]'); s.value = [...s.options].map(o => o.value).find(v => v && !v.startsWith('＋') && !/nova/i.test(v)); });
+  await p.click('#modal-body button.pri');
+  await p.waitForSelector('#modal-body h2:has-text("2 de")');
+  confere(await p.evaluate(id => !!db.lancamentos.find(l => l.id === id).subcategoria, primeiro), 'subcategorias em sequência: salva e já mostra o próximo');
+  await p.click('#modal-body [data-a=psPular]');
+  await p.waitForTimeout(100);
+  // Regras: "texto contém UNIFIQUE → Moradia › Internet", aplicada também no que já existe.
+  await p.evaluate(() => { if (modal.open) fecharModal(); modalRegras({ texto: 'unifique', categoria: 'Moradia', sub: 'Internet' }); });
+  await p.click('#modal-body button.pri');
+  await p.waitForFunction(() => db.lancamentos.find(l => l.id === 'q3').categoria === 'Moradia');
+  confere(await p.evaluate(() => db.lancamentos.find(l => l.id === 'q3').subcategoria === 'Internet' && memoriaHistorico()({ tipo: 'despesa', desc: 'Outra', bruto: 'DEB UNIFIQUE 123' }).categoria === 'Moradia'),
+    'regra de categoria vale para os lançamentos antigos e para os próximos (antes do histórico)');
+  await p.waitForSelector('#modal-body .regras-lista');
+  confere((await p.textContent('#modal-body')).includes('unifique'), 'a regra aparece na lista de regras');
+  await p.keyboard.press('Escape');
+  // Limites por categoria: 90% avisa no Início e aparece em Finanças.
+  await p.evaluate(() => { cadastroDe('Alimentação').limite = 100; salvar(); ui.aba = 'inicio'; render(); });
+  confere(await p.isVisible('.comp:has-text("Alimentação: 90% do limite")') && await p.isVisible('.mudou >> text=90% do limite'), 'limite: avisa ao passar de 80% (compromissos e "o que mudou")');
+  await p.click('.nav >> text=Finanças');
+  confere(/90,00 de R\$\s100,00/.test(await p.textContent('.lim-card')), 'Finanças mostra os limites do mês com a barra');
+  await p.evaluate(() => { const c = db.categorias.find(x => x.nome === 'Alimentação'); salvarCategoria(infoCat('Alimentação'), false, { nome: 'Alimentação', tipo: 'despesa', emoji: '🍔', subn0: 'Mercado', subn1: 'Delivery' }); });
+  confere(await p.evaluate(() => infoCat('Alimentação').limite === 100), 'editar a categoria não perde o limite nem as regras');
+  // Desfazer: apagar um lançamento mostra "Desfazer" e ele volta.
+  await p.evaluate(() => { ui.aba = 'financas'; ui.mes = mesAtual(); render(); });
+  await p.click('.mov:has-text("Pizza") [data-a=apagarLanc]');
+  await p.waitForSelector('#desfazer.on');
+  confere(!(await p.evaluate(() => db.lancamentos.some(l => l.id === 'q2'))), 'apagou o lançamento');
+  await p.click('#desfazer button');
+  confere(await p.evaluate(() => db.lancamentos.some(l => l.id === 'q2' && l.valor === 80)), '"Desfazer" traz o lançamento de volta');
+  // Arrastar para a esquerda (celular) apaga, com "Desfazer".
+  await p.evaluate(() => render());
+  const box = await p.locator('.mov:has-text("Pão")').first().boundingBox();
+  await p.evaluate(({ x, y }) => {
+    const el = document.elementFromPoint(x, y), t = (cx) => new Touch({ identifier: 1, target: el, clientX: cx, clientY: y });
+    el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [t(x)], changedTouches: [t(x)] }));
+    for (const dx of [-20, -60, -120]) el.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, cancelable: true, touches: [t(x + dx)], changedTouches: [t(x + dx)] }));
+    el.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [], changedTouches: [t(x - 120)] }));
+  }, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  await p.waitForFunction(() => !db.lancamentos.some(l => l.id === 'q1'));
+  confere(await p.isVisible('#desfazer.on'), 'arrastar para a esquerda no extrato apaga (com "Desfazer")');
+  await p.click('#desfazer button');
+  // Atalhos: N abre um gasto novo, ? mostra a ajuda.
+  await p.evaluate(() => document.activeElement?.blur());
+  await p.keyboard.press('n');
+  confere(await p.isVisible('#modal-body form') && (await p.textContent('#modal-body')).toLowerCase().includes('despesa'), 'atalho N abre um gasto novo');
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('?');
+  confere(await p.isVisible('#modal-body h2:has-text("Atalhos")'), 'atalho ? mostra a lista de atalhos');
+  await p.keyboard.press('Escape');
+  const mesAntes = await p.evaluate(() => ui.mes); await p.keyboard.press('ArrowLeft');
+  confere(await p.evaluate(m => ui.mes === mesDesloc(m, -1), mesAntes), 'seta ← volta um mês em Finanças');
+  // Fatura do cartão: compara o total da Pluggy com as compras lançadas entre os fechamentos.
+  const fat = await p.evaluate(() => {
+    const f1 = somaDias(hoje(), -40), f2 = somaDias(hoje(), -10);
+    db.lancamentos.push({ id: 'cc1', tipo: 'despesa', desc: 'Loja', categoria: 'Outros', valor: 100, data: somaDias(hoje(), -20), banco: 'Inter', meio: 'credito', titular: 'Ana', contaPluggy: 'cc' },
+      { id: 'cc2', tipo: 'receita', desc: 'Pagamento on line', categoria: TRANSF, valor: 500, data: somaDias(hoje(), -15), banco: 'Inter', meio: 'credito', titular: 'Ana', contaPluggy: 'cc' });
+    const c = { id: 'cc', tipo: 'CREDIT', faturas: [{ id: 'b2', fechamento: f2, vencimento: somaDias(f2, 7), total: 150 }, { id: 'b1', fechamento: f1, vencimento: somaDias(f1, 7), total: 90 }] };
+    const r = conferenciasFatura(c)[0];
+    cacheBancos = { contas: [c], em: Date.now() };
+    return { r, html: linhaConfereFatura(c) };
+  });
+  confere(fat.r.banco === 150 && fat.r.noApp === 100 && fat.r.dif === 50 && fat.html.includes('faltam'), 'conferência da fatura: banco 150 × app 100 = faltam 50 (pagamento da fatura não conta)');
+  // Conta corrente do cartão: mostra as compras do mês e a fatura, não um "saldo" negativo.
+  await p.evaluate(() => { ui.aba = 'contas'; ui.conta = chaveConta(db.lancamentos.find(l => l.id === 'cc1')); ui.mes = somaDias(hoje(), -20).slice(0, 7); render(); });
+  confere((await p.textContent('.hero')).includes('Compras no cartão'), 'Conta corrente do cartão mostra "Compras no cartão" em vez de saldo');
+  // Ponte desatualizada: aviso com o passo a passo; some quando a ponte nova responde.
+  await p.evaluate(() => { registrarVersaoPonte({ ok: true }); ui.aba = 'inicio'; render(); });
+  confere(await p.isVisible('.comp:has-text("Atualize a ponte")'), 'ponte antiga (sem versão): o Início pede para atualizar');
+  await p.click('.comp:has-text("Atualize a ponte")');
+  confere((await p.textContent('#modal-body')).includes('autorizarDrive'), 'o passo a passo da ponte aparece');
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => { registrarVersaoPonte({ ok: true, versaoPonte: PONTE_ESPERADA }); render(); });
+  confere(!(await p.isVisible('.comp:has-text("Atualize a ponte")')), 'com a ponte nova, o aviso some');
+  await ctx.close();
+}
+
 (async () => {
   await new Promise(ok => servidor.listen(0, '127.0.0.1', ok));
   const url = `http://127.0.0.1:${servidor.address().port}/`;
@@ -1901,6 +2041,8 @@ async function roteiroEGastoReal(navegador, url, erros) {
   const erros = [];
   let codigo = 0;
   try {
+    // SO=nomeDaFuncao roda só uma parte (para depurar); sem SO, roda tudo.
+    if (process.env.SO) { await eval(process.env.SO)(navegador, url, erros); if (erros.length) throw new Error(erros.join('\n')); console.log('\nParte certa ✅'); await navegador.close(); servidor.close(); process.exit(process.exitCode || 0); }
     await modoLocal(navegador, url, erros);
     await importacaoExtrato(navegador, url, erros);
     await revisaoEContas(navegador, url, erros);
@@ -1919,6 +2061,7 @@ async function roteiroEGastoReal(navegador, url, erros) {
     await arrumarDados(navegador, url, erros);
     await gruposDeCategorias(navegador, url, erros);
     await roteiroEGastoReal(navegador, url, erros);
+    await qualidadeDeVida(navegador, url, erros);
     if (erros.length) throw new Error('Erros de JavaScript na página:\n' + erros.join('\n'));
     console.log('\nTudo certo ✅');
   } catch (e) {

@@ -18,6 +18,8 @@
  *   5c. Pluggy: cole o Client ID, o Client Secret e o(s) Item ID(s) do MeuPluggy em PLUGGY_..., aqui embaixo.
  *   6. Avisos do calendário: no editor, escolha a função "instalarAvisos" e clique em Executar (1 vez só).
  *      Ela cria o relógio que manda o resumo diário às 8h e reenvia avisos que falharam.
+ *   Chaves: depois da 1ª vez ficam guardadas (Propriedades do script). Ao trocar o código, pode colar o arquivo novo inteiro;
+ *   as linhas COLE_AQUI podem ficar assim que a ponte usa as chaves guardadas.
  *   Ao trocar o código: Implantar → Gerenciar implantações → lápis → Versão: "Nova versão" → Implantar
  *   (assim o endereço /exec continua o mesmo).
  *
@@ -26,6 +28,22 @@
  * "Visitei?", "Data da visita" e "Observações" da aba "Cidades".
  */
 
+// Versão desta ponte: o app avisa "Atualize a ponte" quando espera uma versão mais nova (PONTE_ESPERADA no app).
+const VERSAO_PONTE = 2;
+// Chaves (token do Telegram, Gemini, Pluggy): o que você colar aqui fica guardado nas Propriedades do script.
+// Nas próximas atualizações, pode colar o código novo inteiro SEM colar as chaves de novo: a ponte usa as guardadas.
+function chaveGuardada(nome, colado) {
+  const vazio = function (v) { return Array.isArray(v) ? !v.filter(function (x) { return x && String(x).indexOf('COLE_AQUI') < 0; }).length : !v || String(v).indexOf('COLE_AQUI') >= 0; };
+  let props = null; try { props = PropertiesService.getScriptProperties(); } catch (e) { return colado; }
+  const k = 'chave_' + nome;
+  if (!vazio(colado)) {
+    const txt = JSON.stringify(colado);
+    if (props.getProperty(k) !== txt) props.setProperty(k, txt);
+    return colado;
+  }
+  try { const g = JSON.parse(props.getProperty(k) || 'null'); return vazio(g) ? colado : g; } catch (e) { return colado; }
+}
+
 // Chave pública do Firebase do app (a mesma do firebase-config.js; não é senha).
 const FIREBASE_API_KEY = 'AIzaSyCxPbRVCEDeH0dod1imsw5QLFJfKVw7Nis';
 // ID do projeto do Firebase (o "projectId" do firebase-config.js; não é senha).
@@ -33,17 +51,17 @@ const FIREBASE_PROJETO = 'projetogustavoapp-88b20';
 // Quem pode usar a ponte: os mesmos e-mails da lista do Firebase (documento acesso/permitidos, campo "emails").
 // Não há mais lista aqui: incluir ou tirar alguém é só no console do Firebase.
 // Código (token) do robô do Telegram, que o @BotFather manda ao criar o robô. É senha: não mostre a ninguém.
-const TELEGRAM_TOKEN = 'COLE_AQUI_O_TOKEN_DO_BOTFATHER';
+const TELEGRAM_TOKEN = chaveGuardada('TELEGRAM_TOKEN', 'COLE_AQUI_O_TOKEN_DO_BOTFATHER');
 // Chave da IA (Google Gemini), criada em https://aistudio.google.com/apikey. É senha: não mostre a ninguém.
 // Use sem cobrança ativada no projeto: assim fica só no limite grátis (ao passar do limite, a IA só recusa).
-const GEMINI_KEY = 'COLE_AQUI_A_CHAVE_DO_GEMINI';
+const GEMINI_KEY = chaveGuardada('GEMINI_KEY', 'COLE_AQUI_A_CHAVE_DO_GEMINI');
 // Modelos em ordem de preferência ("latest" = versão mais nova do Flash; se um estiver no limite, tenta o próximo).
 const GEMINI_MODELOS = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
 // Pluggy (dashboard.pluggy.ai → Aplicações). O Client Secret é senha: não mostre a ninguém.
-const PLUGGY_CLIENT_ID = 'COLE_AQUI_O_CLIENT_ID';
-const PLUGGY_CLIENT_SECRET = 'COLE_AQUI_O_CLIENT_SECRET';
+const PLUGGY_CLIENT_ID = chaveGuardada('PLUGGY_CLIENT_ID', 'COLE_AQUI_O_CLIENT_ID');
+const PLUGGY_CLIENT_SECRET = chaveGuardada('PLUGGY_CLIENT_SECRET', 'COLE_AQUI_O_CLIENT_SECRET');
 // Item ID da conexão MeuPluggy (aparece no dashboard depois de conectar). Mais de um: ['id1', 'id2'].
-const PLUGGY_ITENS = ['COLE_AQUI_O_ITEM_ID'];
+const PLUGGY_ITENS = chaveGuardada('PLUGGY_ITENS', ['COLE_AQUI_O_ITEM_ID']);
 const ABA = 'Cidades';
 // A planilha é aberta pelo ID: funciona tanto colado dentro da planilha quanto num projeto novo em script.google.com.
 const PLANILHA_ID = '1pkkeJRWrSxaPUr93GzzqH0mPm-cBv3GuuGqb31PE5Y8';
@@ -63,6 +81,7 @@ function doPost(e) {
     if (pedido.acao === 'teste') return resposta(testeAviso(pedido.pessoa || {}));
     if (pedido.acao === 'ia') return resposta(perguntarIA(pedido));
     if (pedido.acao === 'pluggy') return resposta(pluggy(pedido));
+    if (pedido.acao === 'backup') return resposta(guardarBackup(pedido));
     if (pedido.acao && ['ler', 'salvar'].indexOf(pedido.acao) < 0) return resposta({ ok: false, erro: 'acao-desconhecida' });
     const aba = SpreadsheetApp.openById(PLANILHA_ID).getSheetByName(ABA);
     if (!aba) return resposta({ ok: false, erro: 'aba-nao-encontrada' });
@@ -78,6 +97,7 @@ function doPost(e) {
 }
 
 function resposta(obj) {
+  if (obj && typeof obj === 'object') obj.versaoPonte = VERSAO_PONTE;
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -898,3 +918,26 @@ function resumoDaSemana(forcar) {
 }
 // Para testar no editor: manda o resumo agora (mesmo fora de domingo).
 function testarResumoSemana() { Logger.log(resumoDaSemana(true)); }
+
+/* ---------- 💾 Backup semanal no Google Drive ----------
+   O app manda o backup (o mesmo .json do botão "Baixar backup") 1 vez por semana; fica na pasta "Meu Controle - backups"
+   do Drive de quem publicou a ponte. Um arquivo por semana (o da mesma semana é substituído) e só os 8 mais novos. */
+const PASTA_BACKUP = 'Meu Controle - backups';
+function guardarBackup(p) {
+  const dados = String(p.dados || '');
+  if (!dados || dados.length > 20 * 1024 * 1024) return { ok: false, erro: 'Backup vazio ou grande demais.' };
+  try { const j = JSON.parse(dados); if (!j || !Array.isArray(j.lancamentos)) return { ok: false, erro: 'Backup em formato estranho.' }; } catch (e) { return { ok: false, erro: 'Backup em formato estranho.' }; }
+  const semana = /^\d{4}-S\d{2}$/.test(String(p.semana || '')) ? p.semana : Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd');
+  const trava = LockService.getScriptLock(); trava.waitLock(20000);
+  try {
+    const it = DriveApp.getFoldersByName(PASTA_BACKUP), pasta = it.hasNext() ? it.next() : DriveApp.createFolder(PASTA_BACKUP);
+    const nome = 'backup-meu-controle-' + semana + '.json';
+    const velhos = pasta.getFilesByName(nome); while (velhos.hasNext()) velhos.next().setTrashed(true);
+    pasta.createFile(nome, dados, 'application/json');
+    const todos = []; const fs = pasta.getFiles(); while (fs.hasNext()) { const f = fs.next(); if (/^backup-meu-controle-/.test(f.getName())) todos.push(f); }
+    todos.sort(function (a, b) { return b.getName() < a.getName() ? -1 : 1; }).slice(8).forEach(function (f) { f.setTrashed(true); });
+    return { ok: true, arquivo: nome, pasta: pasta.getUrl() };
+  } finally { trava.releaseLock(); }
+}
+// Rode 1 vez no editor (escolha "autorizarDrive" e clique em Executar) para o Google liberar o backup no Drive.
+function autorizarDrive() { DriveApp.getRootFolder(); Logger.log('Drive autorizado: o backup semanal já pode ser guardado.'); }

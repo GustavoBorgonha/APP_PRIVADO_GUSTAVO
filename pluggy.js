@@ -401,6 +401,7 @@ function cartaoBancos() {
       <small class="muted">${f ? `${f.aberta ? 'Fatura atual' : 'Fatura'} vence ${fmtData(f.vencimento)}${f.minimo ? ' · mínimo ' + din(f.minimo) : ''}` : 'Usado no cartão'}</small>
       ${u !== null ? `<div class="pl-barra ${u >= 0.8 ? 'alto' : ''}"><i style="width:${(u * 100).toFixed(0)}%"></i></div>
         <small class="muted">${(u * 100).toFixed(0)}% do limite usado · disponível ${din(cr.disponivel || 0)} de ${din(cr.limite)}</small>` : ''}
+      ${linhaConfereFatura(c)}
       ${f && f.total ? (faturaAgendada(c, f) ? '<small class="muted">📅 Fatura já está nos lançamentos futuros</small>'
         : `<button class="link" data-a="pluggyAgendarFatura" data-v="${esc(c.id)}">📅 Agendar o pagamento da fatura</button>`) : ''}
     </div>`;

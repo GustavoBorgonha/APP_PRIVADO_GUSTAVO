@@ -465,7 +465,7 @@ function vContas() {
       <span class="mov-ic ${tipoMov(l.tipo)}">${iconeCat(l.categoria, l.tipo)}</span>
       <span class="mov-txt"><strong>${esc(l.desc)}</strong><small>${esc(l.categoria)}${l.hora ? ' · ' + esc(l.hora) : ''}</small>${linhaDetalhes(l)}</span>
       <span class="cc-dir"><span class="mov-val ${ehTransf(l) ? 'transf' : l.tipo === 'receita' ? 'pos' : ''}">${l.tipo === 'receita' ? '+' : '−'} ${din(l.valor)}</span>
-        <small class="cc-saldo ${saldo < 0 ? 'neg' : ''}">saldo ${din(saldo)}${confere === true ? ' <span title="Igual ao saldo informado pelo banco">✓</span>' : ''}</small>
+        ${c.meio === 'credito' ? '' : `<small class="cc-saldo ${saldo < 0 ? 'neg' : ''}">saldo ${din(saldo)}${confere === true ? ' <span title="Igual ao saldo informado pelo banco">✓</span>' : ''}</small>`}
         ${confere === false ? `<small class="cc-difere" title="O banco informou outro saldo: pode faltar algum lançamento antes deste">⚠️ banco: ${din(l.saldoBanco)}</small>` : ''}</span>
     </div>`;
   return `
@@ -490,7 +490,7 @@ function vContas() {
       <button class="btn" data-a="alConferir">🧮 Conferir saldo</button>${(db.tarefas || []).some(t => t.alelo) ? '' : '<button class="btn" data-a="alLembrete">🔔 Lembrete todo dia 15</button>'}</div>
       <p class="muted small" style="margin:0 0 16px">O Alelo fica fora das receitas, despesas e do saldo do mês: aqui você acompanha só o saldo do cartão.</p>
       ${proximaRecargaAlelo()}` : ''}
-    <div class="hero compacto">
+    ${c.meio === 'credito' ? heroCartao(c, noPeriodo, tudo ? 'no total' : 'em ' + NOMES_MES[+mes - 1]) : `    <div class="hero compacto">
       <div class="hero-txt">
         <div class="rot">Saldo ${tudo ? 'atual' : `no fim de ${NOMES_MES[+mes - 1]}`} · ${esc(nomeConta(c))} ${botaoOlho()}</div>
         <div class="saldo-val ${saldoFinal < 0 ? 'neg' : ''}">${din(saldoFinal)}</div>
@@ -502,11 +502,11 @@ function vContas() {
           ${ref ? `<span class="chip" title="O saldo segue o valor informado pelo banco">✓ Conferido com o banco em <b>${fmtData(ref.data)}</b></span>` : ''}
         </div>
       </div>
-    </div>
+    </div>`}
     <div class="card">
       <div class="topo secao"><h2>Movimentações</h2><span class="muted small">${noPeriodo.length} no período</span></div>
       ${dias.length ? dias.map(d => `
-        <div class="dia"><span>${rotuloDia(d.data)}</span><span>saldo do dia ${din(d.itens[0].saldo)}</span></div>
+        <div class="dia"><span>${rotuloDia(d.data)}</span><span>${c.meio === 'credito' ? 'no dia ' + din(soma(d.itens.filter(x => !ehTransf(x.l)), x => x.l.tipo === 'despesa' ? x.l.valor : -x.l.valor)) : 'saldo do dia ' + din(d.itens[0].saldo)}</span></div>
         <div class="movs">${d.itens.map(linha).join('')}</div>`).join('')
       : `<div class="vazio">${panda('preguica')}Sem movimentações nesta conta ${tudo ? '' : `em ${nomeMes(ui.mes)}`}.</div>`}
     </div>
